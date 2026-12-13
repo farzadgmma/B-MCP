@@ -26,7 +26,9 @@ const transport = new StdioClientTransport({
   cwd: process.cwd(),
   env: {
     ...Object.fromEntries(
-      Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+      Object.entries(process.env).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string'
+      )
     ),
     NODE_ENV: 'test',
     BROWSER_RUNTIME_MODE: 'fixture',
@@ -105,7 +107,11 @@ try {
     name: 'browser.snapshot',
     arguments: { sessionId: created.sessionId, unexpected: true }
   });
-  assert.equal(unexpectedFieldCall.isError, true, 'strict input schemas must reject unknown fields');
+  assert.equal(
+    unexpectedFieldCall.isError,
+    true,
+    'strict input schemas must reject unknown fields'
+  );
 
   const waitTimeoutCall = await client.callTool({
     name: 'browser.wait',
