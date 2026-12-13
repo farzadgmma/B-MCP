@@ -2,7 +2,7 @@
 
 **Scope:** local, single-user, fixture-only MCP PoC.  
 **Branch:** `feat/poc-mcp-browser-runtime`.  
-**Current review:** seven-item delivery checklist reviewed at `e61cc43`; source remediations and resilience tests are in commits `d5f8f72` and `244523d`.  
+**Current review:** seven-item delivery checklist reviewed at `e61cc43`; source remediations and resilience tests are in commits `d5f8f72`, `244523d`, and `2ed0142`.  
 **Important:** source/configuration changes are not equivalent to passing runtime verification. No test, build, typecheck, lint, or formatter result is claimed for the remediation commit until it is executed on a registry-connected host with browser navigation permitted.
 
 ## Checklist status after remediation changes
