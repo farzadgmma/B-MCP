@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
 import test from 'node:test';
-import { chromium, type Browser, type BrowserServer } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type BrowserServer } from 'playwright';
 import { BrowserRuntime } from '../src/browser/runtime.js';
 import { loadBrowserConfig } from '../src/domain/config.js';
 import { BrowserDomainError } from '../src/domain/errors.js';
@@ -288,6 +288,56 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
   } finally {
     await runtime.closeAll();
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test('retries cleanup for a context whose session creation failed', async () => {
+  const { server, origin } = await startFixture();
+  const browser = await chromium.launch({ headless: true });
+  const realContext = await browser.newContext();
+  let closeAttempts = 0;
+  const flakyContext = new Proxy(realContext, {
+    get(target, property) {
+      if (property === 'newPage') {
+        return async () => {
+          throw new Error('simulated page creation failure');
+        };
+      }
+      if (property === 'close') {
+        return async () => {
+          closeAttempts += 1;
+          if (closeAttempts === 1) throw new Error('simulated context close failure');
+          await target.close();
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    }
+  }) as BrowserContext;
+  const wrappedBrowser = new Proxy(browser, {
+    get(target, property) {
+      if (property === 'newContext') return async () => flakyContext;
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    }
+  }) as Browser;
+  const runtime = makeRuntime(origin, 30_000, async () => wrappedBrowser);
+
+  try {
+    await assert.rejects(
+      () => runtime.createSession(),
+      (error: unknown) => error instanceof BrowserDomainError && error.code === 'BROWSER_UNAVAILABLE'
+    );
+    assert.equal(closeAttempts, 1);
+
+    const cleanup = await runtime.closeAll();
+    assert.deepEqual(cleanup, { closed: 0, failed: 0, remaining: 0 });
+    assert.equal(closeAttempts, 2, 'shutdown must retry the failed context close');
+    assert.equal(browser.isConnected(), false);
+  } finally {
+    await runtime.closeAll();
+    await browser.close().catch(() => undefined);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 
