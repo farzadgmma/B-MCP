@@ -45,7 +45,10 @@ export class BrowserRuntime {
       mode: 'fixture',
       activeSessions: this.sessions.size,
       maxSessions: this.config.maxSessions,
-      capabilities: ['session.create', 'session.status', 'session.close', 'navigate', 'snapshot', 'click', 'fill', 'press', 'wait'],
+      capabilities: [
+        'session.create', 'session.status', 'session.close', 'navigate', 'snapshot', 'click',
+        'fill', 'press', 'wait'
+      ],
       productionEnabled: false
     };
   }
@@ -75,7 +78,9 @@ export class BrowserRuntime {
       });
 
       await context.route('**/*', async (route) => {
-        if (isOriginAllowed(route.request().url(), { allowedOrigins: this.config.allowedOrigins })) {
+        if (
+          isOriginAllowed(route.request().url(), { allowedOrigins: this.config.allowedOrigins })
+        ) {
           await route.continue();
         } else {
           await route.abort('blockedbyclient');
@@ -322,7 +327,9 @@ export class BrowserRuntime {
   async fill(sessionId: string, locatorSpec: SafeLocator, value: string) {
     const session = this.getSession(sessionId);
     const locator = this.makeLocator(session.page, validateLocator(locatorSpec));
-    if (typeof value !== 'string' || value.length > 2_000) throw new BrowserDomainError('INVALID_ARGUMENT');
+    if (typeof value !== 'string' || value.length > 2_000) {
+      throw new BrowserDomainError('INVALID_ARGUMENT');
+    }
 
     return this.withLock(session, async () => {
       await this.assertNoChallenge(session.page);
@@ -545,14 +552,18 @@ export class BrowserRuntime {
   }
 
   private assertCurrentOrigin(page: Page) {
-    if (!page.url() || !isOriginAllowed(page.url(), { allowedOrigins: this.config.allowedOrigins })) {
+    if (
+      !page.url() ||
+      !isOriginAllowed(page.url(), { allowedOrigins: this.config.allowedOrigins })
+    ) {
       throw new BrowserDomainError('DOMAIN_NOT_ALLOWED');
     }
   }
 
   private async assertNoChallenge(page: Page) {
     const text = await page.locator('body').innerText().catch(() => '');
-    const marker = /checking your browser|verify you are human|complete the security check|cf-challenge|challenge-platform|turnstile/i.test(text);
+    const marker =
+      /checking your browser|verify you are human|complete the security check|cf-challenge|challenge-platform|turnstile/i.test(text);
     const iframe = await page.locator(
       'iframe[src*="challenges.cloudflare.com"], .cf-turnstile, #challenge-form'
     ).count().then((count) => count > 0).catch(() => false);
