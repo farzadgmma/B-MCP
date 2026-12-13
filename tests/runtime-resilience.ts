@@ -532,10 +532,7 @@ test('retains a connected browser handle when shutdown fails so it can be retrie
   }
 });
 
-test(
-  'invalidates sessions after the Chromium process disconnects',
-  { skip: process.platform === 'win32' },
-  async () => {
+test('invalidates on browser disconnect', { skip: process.platform === 'win32' }, async () => {
   const { server, origin } = await startFixture();
   let launched: Browser | undefined;
   let browserServer: BrowserServer | undefined;
