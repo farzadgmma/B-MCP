@@ -1,99 +1,110 @@
-# B-MCP Implementation Status — Fixture PoC 0.1.1
+# B-MCP Implementation Status — Fixture PoC 0.1.2
 
 **Scope:** local, single-user, fixture-only MCP PoC.  
 **Branch:** `feat/poc-mcp-browser-runtime`.  
-**Current review:** seven-item delivery checklist reviewed at `e61cc43`; source remediations and resilience tests are in commits `d5f8f72`, `244523d`, and `2ed0142`.  
-**Important:** source/configuration changes are not equivalent to passing runtime verification. No test, build, typecheck, lint, or formatter result is claimed for the remediation commit until it is executed on a registry-connected host with browser navigation permitted.
+**Reviewed base:** `main`; no PR was created and `main` was not modified.  
+**Last reviewed branch head before this status update:** `6aed81d` (see branch history for the complete SHA).  
 
-## Checklist status after remediation changes
+> **Release truth:** adding tests is not the same as executing them. The full project test/build gate is still BLOCKED by unavailable npm/GitHub DNS and missing Playwright/MCP dependencies in the execution container. No browser or MCP E2E pass is claimed.
+
+## Seven-item delivery checklist
 
 | ID | Task | Implementation status | Verification status |
 |---|---|---|---|
-| F-01 | Timeout and retry semantics | Implemented in source: separate navigation/action/wait timeout classes; click/fill/press failures carry `sideEffectState: UNKNOWN` and are non-retryable | Runtime and unit tests added, including click-timeout contract; not executed here |
-| F-02 | Sensitive field detection | Implemented in source: includes placeholder, aria-labelledby references/text, aria-describedby references/text and title metadata | Unit test added; not executed here |
-| F-03 | Cleanup lifecycle | Implemented in source: cleanup-pending sessions are retained and retried with bounded backoff; TTL cleanup is scheduled; shutdown waits for in-flight creation and operations, is idempotent, and returns a cleanup summary; browser disconnect invalidates ephemeral sessions | Runtime tests added; not executed here |
-| F-04 | Runtime resilience tests | Added coverage for concurrent session creation, idle TTL cleanup, sensitive placeholder/aria-labelledby fields, action timeout outcome, disallowed redirect, popup closure, WebSocket blocking, BrowserServer process kill/disconnect and shutdown during in-flight navigation | Test code committed; not executed here |
-| F-05 | package-lock.json | Not complete. A generated npm lockfile is deliberately not fabricated | Blocked: npm registry DNS/network is unavailable in the current execution environment |
-| F-06 | Build and MCP E2E | Test scripts exist; this remediation did not execute actual package installation, typecheck, build, MCP handshake or Browser E2E | Blocked: dependencies cannot be installed and the current runner cannot reach GitHub/npm or execute the required browser navigation |
-| F-07 | Lint and format | Added pinned ESLint/TypeScript-ESLint/Prettier dependencies, flat ESLint config, Prettier config, and npm scripts | Not verified until dependencies are installed and `npm run lint` / `npm run format:check` execute successfully |
+| F-01 | Timeout and retry semantics | Separate navigation/action/wait timeout classes. Click/fill/press dispatch failures are non-retryable and carry `sideEffectState: UNKNOWN`. | Regression tests added; full runtime execution pending. |
+| F-02 | Sensitive field detection | Uses type/name/id, autocomplete, aria-label/labelledby/describedby, placeholder, title and associated labels; English/Persian markers. | Unit/runtime tests added; domain-policy test subset passed in an isolated scratch harness only. |
+| F-03 | Cleanup lifecycle | TTL cleanup, bounded retry, cleanup-pending state, graceful shutdown, disconnected-browser invalidation. Failed browser close retains the browser handle; failed context close during session creation is retained as an orphan for shutdown retry. | New regression tests added for both failed-cleanup paths; not executed with Playwright here. |
+| F-04 | Runtime resilience tests | Expanded lifecycle, isolation, URL/redirect, challenge, locator, timeout, popup/WebSocket, snapshot and process-disconnect coverage. | Source committed; browser-backed tests not run. |
+| F-05 | package-lock.json | **Not complete.** A real generated lockfile is still absent; no hand-authored lockfile was added. | Blocked by npm registry DNS failure. |
+| F-06 | Build and MCP E2E | Browser smoke and official MCP stdio Client/Server E2E scripts exist and have expanded coverage. | Full install, build, typecheck, MCP handshake, Chromium E2E and runtime suite not run. |
+| F-07 | Lint and format | ESLint flat config, pinned versions, Prettier config and scripts exist. | Not verified; ESLint/Prettier are not installed in this environment. |
 
-## Remediation details
+## Test inventory added or expanded
 
-### F-01 — operation outcome semantics
+### Unit / domain policy
+- Exact-origin allowlisting and rejected hosts, ports and lookalikes.
+- Userinfo/credentials, unsupported URL schemes, private/link-local/mapped IP literals, malformed and oversized URLs.
+- Configuration boundaries and production/public-origin fail-closed behavior.
+- Locator text constraints and safe key allowlist.
+- Sensitive credential/payment markers, including Persian labels and metadata.
+- Non-retryable unknown side-effect outcome contract.
 
-- Removed generic timeout-to-navigation-timeout conversion from the shared session lock.
-- Navigation timeout remains separately classified and retryable because this PoC only navigates to the owned fixture.
-- Click, fill and press now classify a timeout as `ACTION_TIMEOUT`, and other failures during dispatch as `ACTION_OUTCOME_UNKNOWN`.
-- Both action failure codes are non-retryable and return `sideEffectState: UNKNOWN`.
-- Bounded text wait timeout is represented by `WAIT_TIMEOUT` and is retryable because it is a read-only wait.
-- Production-grade `RECONCILIATION_REQUIRED` persistence is not implemented in this PoC; it remains a prerequisite before enabling external side effects.
+### Browser integration / runtime resilience
+- Concurrent session creation and capacity reservation.
+- Separate BrowserContext localStorage isolation.
+- Automatic idle-session TTL expiry.
+- Challenge detection and stop behavior.
+- Snapshot maximum length and truncation flag.
+- Sensitive placeholder and aria-labelledby detection.
+- Missing and ambiguous locator rejection.
+- Click timeout classified as unknown/non-retryable.
+- Redirect target receives no request when outside the allowed origin.
+- Popup closure and WebSocket blocking.
+- Graceful shutdown while navigation is in flight; concurrent shutdown idempotency.
+- Retry of a failed BrowserContext cleanup after session creation fails.
+- Retry of browser shutdown after the first browser.close() attempt fails.
+- Chromium process disconnect invalidates ephemeral sessions.
 
-### F-02 — sensitive field metadata
+### MCP end-to-end contract
+The stdio smoke test uses the official MCP Client against the project Server and checks tool discovery, session creation/status/close, strict-schema rejection, invalid UUID, read-wait timeout mapping, navigation, origin rejection, safe fill, sensitive-fill rejection, press, click, wait, snapshot redaction and idempotent close.
 
-The fill guard now considers input type/name/id, autocomplete, aria-label, aria-labelledby IDs and resolved text, aria-describedby IDs and resolved text, placeholder, title, and associated label text. The classifier includes additional English/Persian credential and payment markers. This is defense-in-depth, not a guarantee that arbitrary sensitive content can always be inferred from a form.
+## Verification ledger for this session
 
-### F-03 — cleanup lifecycle
+| Check | Result | Evidence / limitation |
+|---|---|---|
+| Repository branch state | Verified | Latest branch head and compare-to-main were read through GitHub integration. |
+| Domain policy subset | **12 passed, 0 failed** | Ran TypeScript domain compilation and Node test runner in a temporary scratch harness using the fetched domain/test sources. This was **not** the repository's `npm run test:unit`, and is not a substitute for the full package installation. |
+| `npm install` / lockfile generation | BLOCKED | `npm view @modelcontextprotocol/server@2.5.0` failed with DNS `EAI_AGAIN registry.npmjs.org`. |
+| Direct GitHub clone | BLOCKED | `git ls-remote` failed because the container could not resolve `github.com`. |
+| Full TypeScript project typecheck/build | NOT RUN | Runtime/browser/MCP packages are not installed in this execution container. |
+| Browser smoke / runtime resilience / MCP E2E | NOT RUN | Playwright and MCP SDK packages/browser binaries are unavailable here; loopback/browser execution cannot be independently verified. |
+| ESLint / Prettier | NOT RUN | Tool binaries are not installed and package installation is blocked. |
+| npm audit / SBOM | NOT RUN | No generated lockfile or installed dependency graph is available. |
 
-- Session entries are removed only after their BrowserContext closes successfully.
-- Failed cleanup remains visible as `CLEANUP_PENDING` and blocks further use of that session.
-- Cleanup retries use capped exponential backoff (up to five attempts).
-- Idle sessions receive an expiry timer; expiry is no longer dependent only on a later Tool call.
-- Shutdown waits for asynchronous session creation and active operations to settle, is serialized/idempotent across concurrent callers, closes contexts and browser, and returns a closed/failed/remaining summary.
-- Chromium disconnect invalidates all ephemeral sessions and clears their timers.
+The isolated 12-test domain run is useful partial evidence only. It does not change the release gate to PASS.
 
-### F-04 — added runtime tests
+## Important changes in this review
 
-`tests/runtime-resilience.ts` adds:
-- concurrent create-session capacity race;
-- automatic TTL cleanup of an idle session;
-- rejection of sensitive fields identified through placeholder and aria-labelledby;
-- redirect to a non-allowlisted origin;
-- popup closure and WebSocket blocking;
-- shutdown waiting for an in-flight navigation and concurrent shutdown idempotency;
-- Chromium process termination and session invalidation.
+- `performCloseAll()` no longer discards the Browser handle after a failed close while the process remains connected; a later explicit shutdown can retry.
+- BrowserContexts whose initial cleanup fails during session creation are retained and revisited by shutdown instead of being silently lost.
+- MCP contract tests now exercise all registered tools and key schema/error/close paths.
+- Runtime tests now cover cross-context storage isolation, challenge detection, bounded snapshots, redirect egress denial, locator cardinality and failed-cleanup retry paths.
+- README and this status report distinguish test coverage from test execution.
 
-These tests are source additions only. They must run on a host with installed npm packages, Chromium and loopback navigation permitted.
+## Reproducible completion sequence on the connected server
 
-### F-07 — quality tooling
-
-- ESLint 10.17.0 + @eslint/js 10.0.1 + typescript-eslint 8.75.0 + globals 17.15.0 with flat config for JavaScript and TypeScript.
-- Prettier 3.10.2 with repository formatter settings.
-- Scripts: `lint`, `lint:fix`, `format`, `format:check`, and aggregate `check`.
-- Versions were selected as stable releases visible on 2026-12-13; verify registry resolution again when generating the lockfile.
-
-## Environment and execution constraints
-
-The previous environment report recorded:
-- Node.js 22.16.0, npm 10.9.2 and Chromium 144.0.7559.96.
-- npm registry access failed with DNS error `EAI_AGAIN`.
-- GitHub DNS resolution from the execution container failed.
-- Browser navigation was blocked by the execution environment with `net::ERR_BLOCKED_BY_ADMINISTRATOR`.
-
-This remediation session again could not clone the repository directly into the execution container because `github.com` could not be resolved. Changes were committed through the GitHub repository integration. Consequently, the code has been reviewed and updated, but cannot honestly be reported as compiled or runtime-tested here.
-
-## Required completion commands on a connected host
-
-Run from the repository root using Node.js 26:
+Use Node.js 26 as specified by `.nvmrc`. From the repository root:
 
 ```bash
 nvm install 26
 nvm use 26
+
+# Generate the real lockfile from the pinned package manifest, then commit/review it.
 npm install
-npm ci
+npx playwright install chromium
+
+# Full checks before accepting the generated lockfile.
 npm run typecheck
 npm run build
 npm run lint
 npm run format:check
 npm test
+npm audit --audit-level=high
+
+# After package-lock.json has been reviewed and committed:
+npm ci
+npm run check
 ```
 
-Review the generated `package-lock.json`, commit it, and retain each command's exit code and redacted output. If any command fails, fix the underlying issue and rerun the complete affected gate. Do not mark F-05/F-06 complete until this evidence exists.
+Retain command, environment/version, exit code, test counts and redacted logs. Fix failures and rerun the affected checks. Then run the same commands inside the target server/Docker environment; a local machine pass alone does not verify the deployment image.
 
-## Release decision
+## Scope boundary and release decision
 
-- F-01 through F-04: source remediation and tests added; runtime verification pending.
-- F-05: blocked, not complete.
-- F-06: blocked, not complete.
-- F-07: tooling/configuration added; command verification pending.
-- PoC Gate B: **NOT PASSED** until real npm install, typecheck/build, browser smoke and MCP stdio E2E pass.
-- Beta/Production: **NOT READY**. This remains a fixture-only, single-user PoC with no Control Plane, OAuth/RBAC/Tenant authorization, ApprovalService, PostgreSQL, Redis, Outbox/Fencing, Device Gateway, Remote Worker, network egress enforcement or production process sandbox.
+This milestone is a fixture-only local PoC. It is **not** a production browser automation service. The following remain outside the implemented PoC and must be completed before Beta/Production: Control Plane, OAuth/RBAC/tenant ownership, ApprovalService, PostgreSQL, Redis/queue/outbox/fencing, Local Companion/Device Gateway, Remote Worker, network-level egress firewall/proxy, per-tenant process/container isolation, observability/operations and production reconciliation for unknown external side effects.
+
+- F-01 to F-04: implementation and test sources added; browser-backed verification pending.
+- F-05: BLOCKED; no genuine `package-lock.json`.
+- F-06: BLOCKED; the real build/MCP/Chromium E2E gate has not been run.
+- F-07: tooling added; command verification pending.
+- **PoC Gate B: BLOCKED / NOT PASSED.** It must not be reported as green until install, typecheck/build, browser smoke, MCP stdio E2E and cleanup evidence are green on the connected host.
+- **Beta/Production: NOT READY.**
