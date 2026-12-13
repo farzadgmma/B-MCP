@@ -61,10 +61,12 @@ npm test
 ```
 
 The suite contains:
-- deterministic Node unit tests for URL/locator/config policy and sensitive-field metadata;
+- deterministic Node unit tests for URL normalization/allowlisting, malformed and oversized URLs, configuration bounds, locator validation, key policy, sensitive-field metadata, and unknown side-effect outcomes;
 - Playwright + Chromium browser smoke test against the owned local fixture;
-- an end-to-end MCP Client/Server smoke test using the official MCP TypeScript SDK;
-- runtime-resilience tests for concurrent session creation, TTL expiry, blocked redirects, popup/WebSocket policy, Chromium disconnect and shutdown during in-flight work.
+- an end-to-end stdio test using the official MCP TypeScript Client and Server SDKs, covering tool discovery, schema rejection, session status, navigation, fill/press/click/wait/snapshot, structured errors, and idempotent close;
+- runtime integration/resilience tests for concurrent session creation, isolated browser storage across contexts, TTL expiry, challenge stop behavior, snapshot truncation, sensitive-field detection, missing/ambiguous locators, click-timeout semantics, blocked redirect egress, popup/WebSocket policy, failed context/browser cleanup retry, Chromium disconnect, and graceful shutdown during in-flight navigation.
+
+**Execution status:** test source coverage is not proof of a passing run. See `docs/implementation/POC-STATUS.md` for the exact commands that have and have not been executed. The browser/MCP/runtime suites require installed dependencies, the pinned Chromium binary, and loopback networking.
 
 Run the full local quality gate with:
 
