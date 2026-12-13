@@ -429,37 +429,42 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
 
 test('retries cleanup for a context whose session creation failed', async () => {
   const { server, origin } = await startFixture();
-  const browser = await chromium.launch({ headless: true });
-  const realContext = await browser.newContext();
-  let closeAttempts = 0;
-  const flakyContext = new Proxy(realContext, {
-    get(target, property) {
-      if (property === 'newPage') {
-        return async () => {
-          throw new Error('simulated page creation failure');
-        };
-      }
-      if (property === 'close') {
-        return async () => {
-          closeAttempts += 1;
-          if (closeAttempts === 1) throw new Error('simulated context close failure');
-          await target.close();
-        };
-      }
-      const value = Reflect.get(target, property, target);
-      return typeof value === 'function' ? value.bind(target) : value;
-    }
-  }) as BrowserContext;
-  const wrappedBrowser = new Proxy(browser, {
-    get(target, property) {
-      if (property === 'newContext') return async () => flakyContext;
-      const value = Reflect.get(target, property, target);
-      return typeof value === 'function' ? value.bind(target) : value;
-    }
-  }) as Browser;
-  const runtime = makeRuntime(origin, 30_000, async () => wrappedBrowser);
+  let browserForCleanup: Browser | undefined;
+  let runtimeForCleanup: BrowserRuntime | undefined;
 
   try {
+    const launchedBrowser = await chromium.launch({ headless: true });
+    browserForCleanup = launchedBrowser;
+    const realContext = await launchedBrowser.newContext();
+    let closeAttempts = 0;
+    const flakyContext = new Proxy(realContext, {
+      get(target, property) {
+        if (property === 'newPage') {
+          return async () => {
+            throw new Error('simulated page creation failure');
+          };
+        }
+        if (property === 'close') {
+          return async () => {
+            closeAttempts += 1;
+            if (closeAttempts === 1) throw new Error('simulated context close failure');
+            await target.close();
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      }
+    }) as BrowserContext;
+    const wrappedBrowser = new Proxy(launchedBrowser, {
+      get(target, property) {
+        if (property === 'newContext') return async () => flakyContext;
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      }
+    }) as Browser;
+    const runtime = makeRuntime(origin, 30_000, async () => wrappedBrowser);
+    runtimeForCleanup = runtime;
+
     await assert.rejects(
       () => runtime.createSession(),
       (error: unknown) =>
@@ -470,33 +475,38 @@ test('retries cleanup for a context whose session creation failed', async () => 
     const cleanup = await runtime.closeAll();
     assert.deepEqual(cleanup, { closed: 0, failed: 0, remaining: 0 });
     assert.equal(closeAttempts, 2, 'shutdown must retry the failed context close');
-    assert.equal(browser.isConnected(), false);
+    assert.equal(launchedBrowser.isConnected(), false);
   } finally {
-    await runtime.closeAll();
-    await browser.close().catch(() => undefined);
+    await runtimeForCleanup?.closeAll();
+    await browserForCleanup?.close().catch(() => undefined);
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 
 test('retains a connected browser handle when shutdown fails so it can be retried', async () => {
   const { server, origin } = await startFixture();
-  const launched = await chromium.launch({ headless: true });
-  let failClose = true;
-  const flakyBrowser = new Proxy(launched, {
-    get(target, property) {
-      if (property === 'close') {
-        return async () => {
-          if (failClose) throw new Error('simulated browser close failure');
-          await target.close();
-        };
-      }
-      const value = Reflect.get(target, property, target);
-      return typeof value === 'function' ? value.bind(target) : value;
-    }
-  }) as Browser;
-  const runtime = makeRuntime(origin, 30_000, async () => flakyBrowser);
+  let launchedBrowser: Browser | undefined;
+  let runtimeForCleanup: BrowserRuntime | undefined;
 
   try {
+    const launched = await chromium.launch({ headless: true });
+    launchedBrowser = launched;
+    let failClose = true;
+    const flakyBrowser = new Proxy(launched, {
+      get(target, property) {
+        if (property === 'close') {
+          return async () => {
+            if (failClose) throw new Error('simulated browser close failure');
+            await target.close();
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      }
+    }) as Browser;
+    const runtime = makeRuntime(origin, 30_000, async () => flakyBrowser);
+    runtimeForCleanup = runtime;
+
     await runtime.createSession();
 
     const first = await runtime.closeAll();
@@ -516,8 +526,8 @@ test('retains a connected browser handle when shutdown fails so it can be retrie
       'a later closeAll() call must close the retained browser'
     );
   } finally {
-    await runtime.closeAll();
-    await launched.close().catch(() => undefined);
+    await runtimeForCleanup?.closeAll();
+    await launchedBrowser?.close().catch(() => undefined);
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
