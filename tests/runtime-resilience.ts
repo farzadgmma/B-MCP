@@ -40,7 +40,9 @@ const fixtureHtml = `<!doctype html>
 </body>
 </html>`;
 
-async function startFixture(redirectTarget = 'https://example.com/'): Promise<{ server: Server; origin: string }> {
+async function startFixture(
+  redirectTarget = 'https://example.com/'
+): Promise<{ server: Server; origin: string }> {
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     if (url.pathname === '/redirect') {
@@ -58,7 +60,10 @@ async function startFixture(redirectTarget = 'https://example.com/'): Promise<{ 
       return;
     }
     const respond = () => {
-      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store'
+      });
       response.end(fixtureHtml);
     };
     if (url.pathname === '/slow') {
@@ -115,7 +120,8 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
         await new Promise((resolve) => setTimeout(resolve, 1_100));
         assert.throws(
           () => ttlRuntime.sessionStatus(session.sessionId),
-          (error: unknown) => error instanceof Error && 'code' in error && error.code === 'SESSION_NOT_FOUND'
+          (error: unknown) =>
+            error instanceof Error && 'code' in error && error.code === 'SESSION_NOT_FOUND'
         );
       } finally {
         await ttlRuntime.closeAll();
@@ -149,7 +155,8 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
       try {
         await assert.rejects(
           () => runtime.navigate(session.sessionId, `${origin}/challenge`),
-          (error: unknown) => error instanceof BrowserDomainError && error.code === 'CHALLENGE_REQUIRES_USER'
+          (error: unknown) =>
+            error instanceof BrowserDomainError && error.code === 'CHALLENGE_REQUIRES_USER'
         );
       } finally {
         await runtime.closeSession(session.sessionId);
@@ -169,16 +176,29 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
       }
     });
 
-    await t.test('blocks fields marked sensitive only by placeholder or aria-labelledby', async () => {
+    await t.test(
+      'blocks fields marked sensitive only by placeholder or aria-labelledby',
+      async () => {
       const session = await runtime.createSession();
       try {
         await runtime.navigate(session.sessionId, origin);
         await assert.rejects(
-          () => runtime.fill(session.sessionId, { kind: 'placeholder', name: 'Enter account password' }, 'must-not-enter'),
-          (error: unknown) => error instanceof Error && 'code' in error && error.code === 'SENSITIVE_FIELD_BLOCKED'
+          () =>
+            runtime.fill(
+              session.sessionId,
+              { kind: 'placeholder', name: 'Enter account password' },
+              'must-not-enter'
+            ),
+          (error: unknown) =>
+            error instanceof Error && 'code' in error && error.code === 'SENSITIVE_FIELD_BLOCKED'
         );
         await assert.rejects(
-          () => runtime.fill(session.sessionId, { kind: 'label', name: 'Payment security code' }, 'must-not-enter'),
+          () =>
+            runtime.fill(
+              session.sessionId,
+              { kind: 'label', name: 'Payment security code' },
+              'must-not-enter'
+            ),
           (error: unknown) => error instanceof Error && 'code' in error && error.code === 'SENSITIVE_FIELD_BLOCKED'
         );
       } finally {
@@ -191,12 +211,24 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
       try {
         await runtime.navigate(session.sessionId, origin);
         await assert.rejects(
-          () => runtime.click(session.sessionId, { kind: 'text', name: 'Missing action', exact: true }),
-          (error: unknown) => error instanceof BrowserDomainError && error.code === 'LOCATOR_NOT_FOUND'
+          () =>
+            runtime.click(session.sessionId, {
+              kind: 'text',
+              name: 'Missing action',
+              exact: true
+            }),
+          (error: unknown) =>
+            error instanceof BrowserDomainError && error.code === 'LOCATOR_NOT_FOUND'
         );
         await assert.rejects(
-          () => runtime.click(session.sessionId, { kind: 'text', name: 'Duplicate action', exact: true }),
-          (error: unknown) => error instanceof BrowserDomainError && error.code === 'AMBIGUOUS_LOCATOR'
+          () =>
+            runtime.click(session.sessionId, {
+              kind: 'text',
+              name: 'Duplicate action',
+              exact: true
+            }),
+          (error: unknown) =>
+            error instanceof BrowserDomainError && error.code === 'AMBIGUOUS_LOCATOR'
         );
       } finally {
         await runtime.closeSession(session.sessionId);
@@ -224,7 +256,9 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
       }
     });
 
-    await t.test('blocks redirects before the unapproved destination receives a request', async () => {
+    await t.test(
+      'blocks redirects before the unapproved destination receives a request',
+      async () => {
       let targetRequests = 0;
       const targetServer = createServer((_request, response) => {
         targetRequests += 1;
@@ -255,9 +289,19 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
     await t.test('closes popups and blocks websocket connections', async () => {
       const session = await runtime.createSession();
       await runtime.navigate(session.sessionId, origin);
-      await runtime.click(session.sessionId, { kind: 'role', role: 'button', name: 'Open popup', exact: true });
+      await runtime.click(session.sessionId, {
+        kind: 'role',
+        role: 'button',
+        name: 'Open popup',
+        exact: true
+      });
       await runtime.waitForText(session.sessionId, 'Popup requested', 5_000);
-      await runtime.click(session.sessionId, { kind: 'role', role: 'button', name: 'Open websocket', exact: true });
+      await runtime.click(session.sessionId, {
+        kind: 'role',
+        role: 'button',
+        name: 'Open websocket',
+        exact: true
+      });
       const deadline = Date.now() + 5_000;
       let snapshot = await runtime.snapshot(session.sessionId);
       while (!/Socket (closed|blocked)/.test(snapshot.text) && Date.now() < deadline) {
@@ -287,7 +331,9 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
     });
   } finally {
     await runtime.closeAll();
-    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve()))
+    );
   }
 });
 
@@ -364,12 +410,20 @@ test('retains a connected browser handle when shutdown fails so it can be retrie
 
     const first = await runtime.closeAll();
     assert.deepEqual(first, { closed: 1, failed: 1, remaining: 0 });
-    assert.equal(launched.isConnected(), true, 'the browser should still be running after the simulated failure');
+    assert.equal(
+      launched.isConnected(),
+      true,
+      'the browser should still be running after the simulated failure'
+    );
 
     failClose = false;
     const second = await runtime.closeAll();
     assert.deepEqual(second, { closed: 0, failed: 0, remaining: 0 });
-    assert.equal(launched.isConnected(), false, 'a later closeAll() call must close the retained browser');
+    assert.equal(
+      launched.isConnected(),
+      false,
+      'a later closeAll() call must close the retained browser'
+    );
   } finally {
     await runtime.closeAll();
     await launched.close().catch(() => undefined);
@@ -377,7 +431,10 @@ test('retains a connected browser handle when shutdown fails so it can be retrie
   }
 });
 
-test('invalidates sessions after the Chromium process disconnects', { skip: process.platform === 'win32' }, async () => {
+test(
+  'invalidates sessions after the Chromium process disconnects',
+  { skip: process.platform === 'win32' },
+  async () => {
   const { server, origin } = await startFixture();
   let launched: Browser | undefined;
   let browserServer: BrowserServer | undefined;
