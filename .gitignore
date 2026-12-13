@@ -23,8 +23,12 @@ playwright/.auth/
 **/storageState*.json
 **/storage-state*.json
 .browser-profiles/
+.browser-profile/
 .browser-data/
 user-data-dir/
+
+# Local proof-of-construction artifacts (not shipped)
+_local-poc/
 
 # Browser artifacts and downloads
 playwright-report/

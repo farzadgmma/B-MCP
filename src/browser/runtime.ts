@@ -15,8 +15,8 @@ interface Session {
 }
 
 export class BrowserRuntime {
-  private browser?: Browser;
-  private launchPromise?: Promise<Browser>;
+  private browser?: Browser | undefined;
+  private launchPromise?: Promise<Browser> | undefined;
   private readonly sessions = new Map<string, Session>();
   private creating = 0;
   private closing = false;

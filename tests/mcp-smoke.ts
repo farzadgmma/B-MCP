@@ -39,18 +39,20 @@ const transport = new StdioClientTransport({
 });
 const client = new Client({ name: 'b-mcp-smoke-test', version: '0.1.0' });
 
-function contentText(result: {
-  content: Array<{ type: string; text?: string }>;
-  isError?: boolean;
-}): string {
+type ToolCallResult = {
+  content: Array<{ type?: string; text?: unknown }>;
+  isError?: boolean | undefined;
+};
+
+function contentText(result: ToolCallResult): string {
   assert.equal(
     result.isError ?? false,
     false,
-    result.content.map((part) => part.text ?? '').join('\n')
+    result.content.map((part) => (typeof part.text === 'string' ? part.text : '')).join('\n')
   );
   return result.content
     .filter((part) => part.type === 'text')
-    .map((part) => part.text ?? '')
+    .map((part) => (typeof part.text === 'string' ? part.text : ''))
     .join('\n');
 }
 
@@ -163,13 +165,50 @@ try {
   assert.match(snapshot.text, /Submitted: MCP integration/);
   assert.doesNotMatch(snapshot.text, /must-not-enter/);
 
+  // --- Gate B negative/fuzz cases: malformed tool arguments must be rejected ---
+  const unknownSessionCall = await client.callTool({
+    name: 'browser.session.status',
+    arguments: { sessionId: globalThis.crypto.randomUUID() }
+  });
+  assert.equal(unknownSessionCall.isError, true, 'an unknown session id must be rejected');
+  assert.match(
+    unknownSessionCall.content.map((part) => part.type === 'text' ? part.text ?? '' : '').join(' '),
+    /SESSION_NOT_FOUND/
+  );
+
+  async function expectSchemaRejection(name: string, args: Record<string, unknown>) {
+    try {
+      const result = await client.callTool({ name, arguments: args }) as ToolCallResult;
+      assert.equal(result.isError ?? false, true, `${name} must reject invalid arguments`);
+    } catch {
+      // transport-level rejection (JSON-RPC error) is an acceptable rejection path
+    }
+  }
+
+  await expectSchemaRejection('browser.click', {
+    sessionId: created.sessionId,
+    locator: { kind: 'role', role: 'button', name: 'Submit' }
+  });
+
+  await expectSchemaRejection('browser.press', {
+    sessionId: created.sessionId,
+    locator: { kind: 'label', name: 'Search' },
+    key: 'F5'
+  });
+
+  await expectSchemaRejection('browser.wait', {
+    sessionId: created.sessionId,
+    text: 'Submitted: MCP integration',
+    timeoutMs: 99_999
+  });
+
   const closeCall = await client.callTool({
     name: 'browser.session.close',
     arguments: { sessionId: created.sessionId }
   });
   contentText(closeCall);
 
-  console.log('PASS: official MCP client initialized, listed tools, navigated the owned fixture, rejected an unapproved origin and password fill, interacted, snapshotted, and closed the session.');
+  console.log('PASS: official MCP client initialized, listed tools, navigated the owned fixture, rejected an unapproved origin and password fill, interacted, snapshotted, closed the session, and rejected unknown-session plus malformed-argument calls.');
 } finally {
   await client.close().catch(() => undefined);
   await new Promise<void>((resolve) => fixtureServer.close(() => resolve()));
