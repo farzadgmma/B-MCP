@@ -216,9 +216,7 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
       }
     });
 
-    await t.test(
-      'blocks fields marked sensitive only by placeholder or aria-labelledby',
-      async () => {
+    await t.test('blocks sensitive fields via placeholder and aria-labelledby', async () => {
       const session = await runtime.createSession();
       try {
         await runtime.navigate(session.sessionId, origin);
@@ -239,7 +237,8 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
               { kind: 'label', name: 'Payment security code' },
               'must-not-enter'
             ),
-          (error: unknown) => error instanceof Error && 'code' in error && error.code === 'SENSITIVE_FIELD_BLOCKED'
+          (error: unknown) =>
+            error instanceof Error && 'code' in error && error.code === 'SENSITIVE_FIELD_BLOCKED'
         );
       } finally {
         await runtime.closeSession(session.sessionId);
@@ -301,10 +300,11 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
           {
             name: 'press',
             execute: () =>
-              actionRuntime.press(session.sessionId, {
-                kind: 'testId',
-                name: 'hidden-press'
-              }, 'Enter')
+              actionRuntime.press(
+                session.sessionId,
+                { kind: 'testId', name: 'hidden-press' },
+                'Enter'
+              )
           }
         ];
 
@@ -323,9 +323,7 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
       }
     });
 
-    await t.test(
-      'blocks redirects before the unapproved destination receives a request',
-      async () => {
+    await t.test('blocks unapproved redirects before the destination receives a request', async () => {
       let targetRequests = 0;
       const targetServer = createServer((_request, response) => {
         targetRequests += 1;
