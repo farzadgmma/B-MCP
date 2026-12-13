@@ -22,6 +22,19 @@ const fixtureHtml = `<!doctype html>
   <p id="popup-state">Popup idle</p>
   <button id="socket" type="button" onclick="const socket = new WebSocket('ws://127.0.0.1:1/ws'); socket.onclose = () => document.querySelector('#socket-state').textContent='Socket closed'; socket.onerror = () => document.querySelector('#socket-state').textContent='Socket blocked';">Open websocket</button>
   <p id="socket-state">Socket idle</p>
+  <button id="storage-write" type="button">Write storage marker</button>
+  <p id="storage-state"></p>
+  <script>
+    const storageState = document.querySelector('#storage-state');
+    const storageWrite = document.querySelector('#storage-write');
+    storageState.textContent = localStorage.getItem('tenant-marker')
+      ? 'Storage marker present'
+      : 'Fresh isolated storage';
+    storageWrite.addEventListener('click', () => {
+      localStorage.setItem('tenant-marker', 'tenant-a');
+      storageState.textContent = 'Storage marker present';
+    });
+  </script>
 </body>
 </html>`;
 
@@ -30,6 +43,16 @@ async function startFixture(): Promise<{ server: Server; origin: string }> {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     if (url.pathname === '/redirect') {
       response.writeHead(302, { location: 'https://example.com/' }).end();
+      return;
+    }
+    if (url.pathname === '/challenge') {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      response.end('<!doctype html><html><body><h1>Verify you are human</h1></body></html>');
+      return;
+    }
+    if (url.pathname === '/large') {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      response.end(`<!doctype html><html><head><title>Large fixture</title></head><body>${'x'.repeat(5_000)}</body></html>`);
       return;
     }
     const respond = () => {
@@ -53,7 +76,8 @@ function makeRuntime(
   origin: string,
   sessionTtlMs = 30_000,
   launcher?: () => Promise<Browser>,
-  actionTimeoutMs = 10_000
+  actionTimeoutMs = 10_000,
+  maxSessions = 1
 ) {
   const config = {
     ...loadBrowserConfig({
@@ -61,7 +85,7 @@ function makeRuntime(
       BROWSER_RUNTIME_MODE: 'fixture',
       BROWSER_ALLOWED_ORIGINS: origin,
       BROWSER_HEADLESS: 'true',
-      BROWSER_MAX_SESSIONS: '1'
+      BROWSER_MAX_SESSIONS: String(maxSessions)
     }),
     sessionTtlMs,
     actionTimeoutMs
@@ -93,6 +117,53 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
         );
       } finally {
         await ttlRuntime.closeAll();
+      }
+    });
+
+    await t.test('isolates localStorage between separate browser sessions', async () => {
+      const isolationRuntime = makeRuntime(origin, 30_000, undefined, 10_000, 2);
+      try {
+        const first = await isolationRuntime.createSession();
+        const second = await isolationRuntime.createSession();
+        await isolationRuntime.navigate(first.sessionId, origin);
+        await isolationRuntime.click(first.sessionId, {
+          kind: 'role',
+          role: 'button',
+          name: 'Write storage marker',
+          exact: true
+        });
+
+        await isolationRuntime.navigate(second.sessionId, origin);
+        const snapshot = await isolationRuntime.snapshot(second.sessionId);
+        assert.match(snapshot.text, /Fresh isolated storage/);
+        assert.doesNotMatch(snapshot.text, /Storage marker present/);
+      } finally {
+        await isolationRuntime.closeAll();
+      }
+    });
+
+    await t.test('stops on a simulated human-verification challenge', async () => {
+      const session = await runtime.createSession();
+      try {
+        await assert.rejects(
+          () => runtime.navigate(session.sessionId, `${origin}/challenge`),
+          (error: unknown) => error instanceof BrowserDomainError && error.code === 'CHALLENGE_REQUIRES_USER'
+        );
+      } finally {
+        await runtime.closeSession(session.sessionId);
+      }
+    });
+
+    await t.test('bounds snapshot output and marks truncation', async () => {
+      const session = await runtime.createSession();
+      try {
+        await runtime.navigate(session.sessionId, `${origin}/large`);
+        const snapshot = await runtime.snapshot(session.sessionId, 1_000);
+        assert.equal(snapshot.text.length, 1_000);
+        assert.equal(snapshot.truncated, true);
+        assert.equal(snapshot.contentTrust, 'UNTRUSTED_PAGE_CONTENT');
+      } finally {
+        await runtime.closeSession(session.sessionId);
       }
     });
 
