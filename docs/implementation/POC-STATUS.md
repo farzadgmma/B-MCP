@@ -3,7 +3,7 @@
 **Scope:** local, single-user, fixture-only MCP PoC.  
 **Branch:** `feat/poc-mcp-browser-runtime`.  
 **Reviewed base:** `main`; no PR was created and `main` was not modified.  
-**Last reviewed branch head before this status update:** `1a9ee237d002d97a7246b7237094e28f1fd5a0217f9276bdc4e41d9b9e4d810d`.  
+**Last reviewed branch head before this status update:** `4c7eab801a0e7ad05ae366a65ce4ae8d0d10775c4649810eefcb034ccf3c35e6`.  
 
 > **Release truth:** adding tests is not the same as executing them. The full project test/build gate is still BLOCKED by unavailable npm/GitHub DNS and missing Playwright/MCP dependencies in the execution container. No browser or MCP E2E pass is claimed.
 
@@ -47,7 +47,7 @@
 - Chromium process disconnect invalidates ephemeral sessions.
 
 ### MCP end-to-end contract
-The stdio smoke test uses the official MCP Client against the project Server and checks tool discovery, session creation/status/close, strict-schema rejection, invalid UUID, read-wait timeout mapping, navigation, origin rejection, safe fill, sensitive-fill rejection, press, click, wait, snapshot redaction and idempotent close.
+The stdio smoke test uses the official MCP Client against the project Server and checks tool discovery, session creation/status/close, schema-invalid request rejection as MCP protocol errors, invalid UUID, read-wait timeout mapping, navigation, origin rejection, safe fill, sensitive-fill rejection, press, click, wait, snapshot redaction and idempotent close.
 
 ## Verification ledger for this session
 
