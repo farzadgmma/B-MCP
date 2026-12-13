@@ -61,11 +61,14 @@ try {
   const required = [
     'browser.health',
     'browser.session.create',
+    'browser.session.status',
+    'browser.session.close',
     'browser.navigate',
     'browser.snapshot',
-    'browser.fill',
     'browser.click',
-    'browser.session.close'
+    'browser.fill',
+    'browser.press',
+    'browser.wait'
   ];
   for (const name of required) {
     assert.ok(toolList.tools.some((tool) => tool.name === name), `missing tool ${name}`);
@@ -84,6 +87,40 @@ try {
   });
   const created = JSON.parse(contentText(createCall)) as { sessionId: string };
   assert.ok(created.sessionId);
+
+  const statusCall = await client.callTool({
+    name: 'browser.session.status',
+    arguments: { sessionId: created.sessionId }
+  });
+  const status = JSON.parse(contentText(statusCall)) as { status: string };
+  assert.equal(status.status, 'READY');
+
+  const invalidStatusCall = await client.callTool({
+    name: 'browser.session.status',
+    arguments: { sessionId: 'not-a-uuid' }
+  });
+  assert.equal(invalidStatusCall.isError, true, 'invalid UUIDs must fail the MCP input contract');
+
+  const unexpectedFieldCall = await client.callTool({
+    name: 'browser.snapshot',
+    arguments: { sessionId: created.sessionId, unexpected: true }
+  });
+  assert.equal(unexpectedFieldCall.isError, true, 'strict input schemas must reject unknown fields');
+
+  const waitTimeoutCall = await client.callTool({
+    name: 'browser.wait',
+    arguments: {
+      sessionId: created.sessionId,
+      text: 'this text is never rendered by the fixture',
+      timeoutMs: 500
+    }
+  });
+  assert.equal(waitTimeoutCall.isError, true);
+  const waitTimeoutError = JSON.parse(
+    waitTimeoutCall.content.map((part) => part.type === 'text' ? part.text ?? '' : '').join(' ')
+  ) as { code: string; retryable: boolean };
+  assert.equal(waitTimeoutError.code, 'WAIT_TIMEOUT');
+  assert.equal(waitTimeoutError.retryable, true);
 
   const navigateCall = await client.callTool({
     name: 'browser.navigate',
@@ -132,6 +169,16 @@ try {
     /SENSITIVE_FIELD_BLOCKED/
   );
 
+  const pressCall = await client.callTool({
+    name: 'browser.press',
+    arguments: {
+      sessionId: created.sessionId,
+      locator: { kind: 'label', name: 'Search' },
+      key: 'Tab'
+    }
+  });
+  contentText(pressCall);
+
   const clickCall = await client.callTool({
     name: 'browser.click',
     arguments: {
@@ -169,7 +216,20 @@ try {
   });
   contentText(closeCall);
 
-  console.log('PASS: official MCP client initialized, listed tools, navigated the owned fixture, rejected an unapproved origin and password fill, interacted, snapshotted, and closed the session.');
+  const repeatedCloseCall = await client.callTool({
+    name: 'browser.session.close',
+    arguments: { sessionId: created.sessionId }
+  });
+  const repeatedClose = JSON.parse(contentText(repeatedCloseCall)) as { cleanupStatus: string };
+  assert.equal(repeatedClose.cleanupStatus, 'ALREADY_CLOSED');
+
+  const missingStatusCall = await client.callTool({
+    name: 'browser.session.status',
+    arguments: { sessionId: created.sessionId }
+  });
+  assert.equal(missingStatusCall.isError, true, 'closed sessions must no longer be readable');
+
+  console.log('PASS: official MCP client initialized, listed all tools, validated schemas, exercised timeout/error semantics, navigated and interacted with the owned fixture, snapshotted, and closed idempotently.');
 } finally {
   await client.close().catch(() => undefined);
   await new Promise<void>((resolve) => fixtureServer.close(() => resolve()));
