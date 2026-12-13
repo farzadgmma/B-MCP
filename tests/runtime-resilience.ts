@@ -179,6 +179,42 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
   }
 });
 
+test('retains a connected browser handle when shutdown fails so it can be retried', async () => {
+  const { server, origin } = await startFixture();
+  const launched = await chromium.launch({ headless: true });
+  let failClose = true;
+  const flakyBrowser = new Proxy(launched, {
+    get(target, property) {
+      if (property === 'close') {
+        return async () => {
+          if (failClose) throw new Error('simulated browser close failure');
+          await target.close();
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    }
+  }) as Browser;
+  const runtime = makeRuntime(origin, 30_000, async () => flakyBrowser);
+
+  try {
+    await runtime.createSession();
+
+    const first = await runtime.closeAll();
+    assert.deepEqual(first, { closed: 1, failed: 1, remaining: 0 });
+    assert.equal(launched.isConnected(), true, 'the browser should still be running after the simulated failure');
+
+    failClose = false;
+    const second = await runtime.closeAll();
+    assert.deepEqual(second, { closed: 0, failed: 0, remaining: 0 });
+    assert.equal(launched.isConnected(), false, 'a later closeAll() call must close the retained browser');
+  } finally {
+    await runtime.closeAll();
+    await launched.close().catch(() => undefined);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('invalidates sessions after the Chromium process disconnects', { skip: process.platform === 'win32' }, async () => {
   const { server, origin } = await startFixture();
   let launched: Browser | undefined;
