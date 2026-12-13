@@ -21,6 +21,8 @@ export class BrowserRuntime {
   private browser?: Browser;
   private launchPromise?: Promise<Browser>;
   private readonly sessions = new Map<string, Session>();
+  // Contexts that failed during session creation are retained until cleanup succeeds.
+  private readonly orphanedContexts = new Set<BrowserContext>();
   private creating = 0;
   private readonly creationWaiters: Array<() => void> = [];
   private readonly idleWaiters: Array<() => void> = [];
@@ -114,7 +116,14 @@ export class BrowserRuntime {
         capabilities: ['navigate', 'snapshot', 'click', 'fill', 'press', 'wait']
       };
     } catch (error) {
-      if (context) await context.close().catch(() => undefined);
+      if (context) {
+        try {
+          await context.close();
+        } catch {
+          // Keep ownership of failed cleanup so shutdown can retry it.
+          this.orphanedContexts.add(context);
+        }
+      }
       if (error instanceof BrowserDomainError) throw error;
       throw new BrowserDomainError('BROWSER_UNAVAILABLE', { cause: error });
     } finally {
@@ -179,6 +188,7 @@ export class BrowserRuntime {
     await this.waitForIdleSessions();
 
     const sessions = [...this.sessions.values()];
+    const sessionCountAtStart = sessions.length;
     let closed = 0;
     let failed = 0;
     for (const session of sessions) {
@@ -194,7 +204,14 @@ export class BrowserRuntime {
       }
     }
 
-    const sessionCountAtStart = sessions.length;
+    for (const context of this.orphanedContexts) {
+      try {
+        await context.close();
+        this.orphanedContexts.delete(context);
+      } catch {
+        failed += 1;
+      }
+    }
     const browser = this.browser;
     let browserClosed = browser === undefined;
 
@@ -220,6 +237,7 @@ export class BrowserRuntime {
         if (session.expiryTimer) clearTimeout(session.expiryTimer);
       }
       this.sessions.clear();
+      this.orphanedContexts.clear();
       closed = sessionCountAtStart;
       failed = 0;
       this.browser = undefined;
@@ -229,7 +247,11 @@ export class BrowserRuntime {
       failed += 1;
     }
 
-    return { closed, failed, remaining: this.sessions.size };
+    return {
+      closed,
+      failed,
+      remaining: this.sessions.size + this.orphanedContexts.size
+    };
   }
 
   async navigate(sessionId: string, rawUrl: string) {
@@ -450,6 +472,7 @@ export class BrowserRuntime {
             if (session.expiryTimer) clearTimeout(session.expiryTimer);
           }
           this.sessions.clear();
+          this.orphanedContexts.clear();
           this.notifyIfIdle();
         });
         return browser;
