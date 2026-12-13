@@ -88,6 +88,25 @@ test('blocks password, authentication, payment and financial form metadata', () 
   assert.equal(isSensitiveField('Search query'), false);
 });
 
+test('unknown interactive outcomes are explicitly non-retryable', () => {
+  const error = new BrowserDomainError('ACTION_TIMEOUT', {
+    retryable: false,
+    sideEffectState: 'UNKNOWN'
+  });
+  assert.deepEqual(
+    {
+      code: error.toSafeObject().code,
+      retryable: error.toSafeObject().retryable,
+      sideEffectState: error.toSafeObject().sideEffectState
+    },
+    {
+      code: 'ACTION_TIMEOUT',
+      retryable: false,
+      sideEffectState: 'UNKNOWN'
+    }
+  );
+});
+
 test('sensitive-field metadata includes placeholder and aria-labelledby content', () => {
   assert.equal(isSensitiveField('type=text placeholder=Enter your account password'), true);
   assert.equal(isSensitiveField('aria-labelledby=payment-security-code'), true);

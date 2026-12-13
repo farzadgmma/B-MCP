@@ -164,7 +164,12 @@ export class BrowserRuntime {
 
   async closeAll() {
     if (!this.closeAllPromise) this.closeAllPromise = this.performCloseAll();
-    return this.closeAllPromise;
+    const operation = this.closeAllPromise;
+    try {
+      return await operation;
+    } finally {
+      if (this.closeAllPromise === operation) this.closeAllPromise = undefined;
+    }
   }
 
   private async performCloseAll() {

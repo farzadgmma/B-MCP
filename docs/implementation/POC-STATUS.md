@@ -2,17 +2,17 @@
 
 **Scope:** local, single-user, fixture-only MCP PoC.  
 **Branch:** `feat/poc-mcp-browser-runtime`.  
-**Current review:** seven-item delivery checklist reviewed against source at commit `e61cc43`; remediation changes are recorded in the following commit.  
+**Current review:** seven-item delivery checklist reviewed at `e61cc43`; source remediations and resilience tests are in commits `d5f8f72` and `244523d`.  
 **Important:** source/configuration changes are not equivalent to passing runtime verification. No test, build, typecheck, lint, or formatter result is claimed for the remediation commit until it is executed on a registry-connected host with browser navigation permitted.
 
 ## Checklist status after remediation changes
 
 | ID | Task | Implementation status | Verification status |
 |---|---|---|---|
-| F-01 | Timeout and retry semantics | Implemented in source: separate action timeout/unknown outcome/wait timeout; action errors carry `sideEffectState: UNKNOWN` and are non-retryable | Runtime test added; not executed here |
+| F-01 | Timeout and retry semantics | Implemented in source: separate navigation/action/wait timeout classes; click/fill/press failures carry `sideEffectState: UNKNOWN` and are non-retryable | Runtime and unit tests added, including click-timeout contract; not executed here |
 | F-02 | Sensitive field detection | Implemented in source: includes placeholder, aria-labelledby references/text, aria-describedby references/text and title metadata | Unit test added; not executed here |
 | F-03 | Cleanup lifecycle | Implemented in source: cleanup-pending sessions are retained and retried with bounded backoff; TTL cleanup is scheduled; shutdown waits for in-flight creation and operations, is idempotent, and returns a cleanup summary; browser disconnect invalidates ephemeral sessions | Runtime tests added; not executed here |
-| F-04 | Runtime resilience tests | Added coverage for concurrent session creation, idle TTL cleanup, sensitive placeholder/aria-labelledby fields, disallowed redirect, popup closure, WebSocket blocking, Chromium process disconnect and shutdown during in-flight navigation | Test code committed; not executed here |
+| F-04 | Runtime resilience tests | Added coverage for concurrent session creation, idle TTL cleanup, sensitive placeholder/aria-labelledby fields, action timeout outcome, disallowed redirect, popup closure, WebSocket blocking, BrowserServer process kill/disconnect and shutdown during in-flight navigation | Test code committed; not executed here |
 | F-05 | package-lock.json | Not complete. A generated npm lockfile is deliberately not fabricated | Blocked: npm registry DNS/network is unavailable in the current execution environment |
 | F-06 | Build and MCP E2E | Test scripts exist; this remediation did not execute actual package installation, typecheck, build, MCP handshake or Browser E2E | Blocked: dependencies cannot be installed and the current runner cannot reach GitHub/npm or execute the required browser navigation |
 | F-07 | Lint and format | Added pinned ESLint/TypeScript-ESLint/Prettier dependencies, flat ESLint config, Prettier config, and npm scripts | Not verified until dependencies are installed and `npm run lint` / `npm run format:check` execute successfully |

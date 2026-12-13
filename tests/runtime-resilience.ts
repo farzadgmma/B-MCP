@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
 import test from 'node:test';
-import { chromium, type Browser } from 'playwright';
+import { chromium, type Browser, type BrowserServer } from 'playwright';
 import { BrowserRuntime } from '../src/browser/runtime.js';
 import { loadBrowserConfig } from '../src/domain/config.js';
+import { BrowserDomainError } from '../src/domain/errors.js';
 
 const fixtureHtml = `<!doctype html>
 <html lang="en">
@@ -16,6 +17,7 @@ const fixtureHtml = `<!doctype html>
   <input id="password" name="password" type="text" placeholder="Enter account password">
   <span id="security-label">Payment security code</span>
   <input id="security" aria-labelledby="security-label" type="text">
+  <button data-testid="hidden-action" hidden type="button">Hidden action</button>
   <button id="popup" type="button" onclick="window.open('https://example.com/'); document.querySelector('#popup-state').textContent='Popup requested';">Open popup</button>
   <p id="popup-state">Popup idle</p>
   <button id="socket" type="button" onclick="const socket = new WebSocket('ws://127.0.0.1:1/ws'); socket.onclose = () => document.querySelector('#socket-state').textContent='Socket closed'; socket.onerror = () => document.querySelector('#socket-state').textContent='Socket blocked';">Open websocket</button>
@@ -47,7 +49,12 @@ async function startFixture(): Promise<{ server: Server; origin: string }> {
   return { server, origin: `http://127.0.0.1:${address.port}` };
 }
 
-function makeRuntime(origin: string, sessionTtlMs = 30_000, launcher?: () => Promise<Browser>) {
+function makeRuntime(
+  origin: string,
+  sessionTtlMs = 30_000,
+  launcher?: () => Promise<Browser>,
+  actionTimeoutMs = 10_000
+) {
   const config = {
     ...loadBrowserConfig({
       NODE_ENV: 'test',
@@ -56,7 +63,8 @@ function makeRuntime(origin: string, sessionTtlMs = 30_000, launcher?: () => Pro
       BROWSER_HEADLESS: 'true',
       BROWSER_MAX_SESSIONS: '1'
     }),
-    sessionTtlMs
+    sessionTtlMs,
+    actionTimeoutMs
   };
   return new BrowserRuntime(config, launcher);
 }
@@ -102,6 +110,27 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
         );
       } finally {
         await runtime.closeSession(session.sessionId);
+      }
+    });
+
+    await t.test('marks click timeout as unknown and non-retryable', async () => {
+      const actionRuntime = makeRuntime(origin, 30_000, undefined, 500);
+      const session = await actionRuntime.createSession();
+      try {
+        await actionRuntime.navigate(session.sessionId, origin);
+        await assert.rejects(
+          () => actionRuntime.click(session.sessionId, { kind: 'testId', name: 'hidden-action' }),
+          (error: unknown) => {
+            assert.ok(error instanceof BrowserDomainError);
+            const safe = error.toSafeObject();
+            assert.equal(safe.code, 'ACTION_TIMEOUT');
+            assert.equal(safe.retryable, false);
+            assert.equal(safe.sideEffectState, 'UNKNOWN');
+            return true;
+          }
+        );
+      } finally {
+        await actionRuntime.closeSession(session.sessionId);
       }
     });
 
@@ -153,16 +182,19 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
 test('invalidates sessions after the Chromium process disconnects', { skip: process.platform === 'win32' }, async () => {
   const { server, origin } = await startFixture();
   let launched: Browser | undefined;
+  let browserServer: BrowserServer | undefined;
   const runtime = makeRuntime(origin, 30_000, async () => {
-    launched = await chromium.launch({ headless: true });
+    browserServer = await chromium.launchServer({ headless: true });
+    launched = await chromium.connect(browserServer.wsEndpoint());
     return launched;
   });
   try {
     const session = await runtime.createSession();
-    const child = launched?.process();
-    assert.ok(child, 'Chromium process handle must be available for the crash test');
-    const disconnected = once(launched!, 'disconnected');
-    child.kill('SIGKILL');
+    assert.ok(browserServer, 'Chromium BrowserServer must be available for the crash test');
+    const disconnected = new Promise<void>((resolve) => {
+      launched!.on('disconnected', () => resolve());
+    });
+    await browserServer.kill();
     await disconnected;
     assert.throws(
       () => runtime.sessionStatus(session.sessionId),
@@ -170,6 +202,7 @@ test('invalidates sessions after the Chromium process disconnects', { skip: proc
     );
   } finally {
     await runtime.closeAll();
+    await browserServer?.close().catch(() => undefined);
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
