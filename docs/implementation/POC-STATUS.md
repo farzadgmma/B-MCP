@@ -3,7 +3,7 @@
 **Scope:** local, single-user, fixture-only MCP PoC.  
 **Branch:** `feat/poc-mcp-browser-runtime`.  
 **Reviewed base:** `main`; no PR was created and `main` was not modified.  
-**Last reviewed branch head before this status update:** `7bb13c542ad1841b9580cd4c2c88d8b1c9ea9cc59aa9a4f2f7fe738d05abdf63`.  
+**Last reviewed branch head before this status update:** `3ad372fae027aee0e9e676a4cd0a39129bfb2b7e471e4aa1f51f341ef2ce0dc9`.  
 
 > **Release truth:** adding tests is not the same as executing them. The full project test/build gate is still BLOCKED by unavailable npm/GitHub DNS and missing Playwright/MCP dependencies in the execution container. No browser or MCP E2E pass is claimed.
 
@@ -44,6 +44,7 @@
 - Graceful shutdown while navigation is in flight; concurrent shutdown idempotency.
 - Retry of a failed BrowserContext cleanup after session creation fails.
 - Retry of browser shutdown after the first browser.close() attempt fails.
+- Failure-safe setup/teardown in cleanup regression tests so a Chromium launch failure does not leave the fixture server open.
 - Chromium process disconnect invalidates ephemeral sessions.
 
 ### MCP end-to-end contract
