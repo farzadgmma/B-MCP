@@ -61,9 +61,18 @@ npm test
 ```
 
 The suite contains:
-- deterministic Node unit tests for URL/locator/config policy;
+- deterministic Node unit tests for URL/locator/config policy and sensitive-field metadata;
 - Playwright + Chromium browser smoke test against the owned local fixture;
-- an end-to-end MCP Client/Server smoke test using the official MCP TypeScript SDK.
+- an end-to-end MCP Client/Server smoke test using the official MCP TypeScript SDK;
+- runtime-resilience tests for concurrent session creation, TTL expiry, blocked redirects, popup/WebSocket policy, Chromium disconnect and shutdown during in-flight work.
+
+Run the full local quality gate with:
+
+```bash
+npm run check
+```
+
+This executes typecheck, ESLint, Prettier verification, unit tests and browser/MCP/runtime smoke tests.
 
 The Browser and MCP end-to-end tests require the npm dependencies and Playwright browser binaries installed, and a development environment where loopback HTTP is allowed. The test scripts bind a random local port to avoid port conflicts. The Python Playwright package is not required.
 

@@ -11,8 +11,8 @@
 |---|---|---|---|
 | F-01 | Timeout and retry semantics | Implemented in source: separate action timeout/unknown outcome/wait timeout; action errors carry `sideEffectState: UNKNOWN` and are non-retryable | Runtime test added; not executed here |
 | F-02 | Sensitive field detection | Implemented in source: includes placeholder, aria-labelledby references/text, aria-describedby references/text and title metadata | Unit test added; not executed here |
-| F-03 | Cleanup lifecycle | Implemented in source: cleanup-pending sessions are retained, retried with bounded backoff, TTL cleanup is scheduled, shutdown waits for in-flight creation and returns cleanup summary; browser disconnect invalidates ephemeral sessions | Runtime test added; not executed here |
-| F-04 | Runtime resilience tests | Added coverage for concurrent session creation, idle TTL cleanup, disallowed redirect, popup closure, websocket blocking and Chromium process disconnect | Test code committed; not executed here |
+| F-03 | Cleanup lifecycle | Implemented in source: cleanup-pending sessions are retained and retried with bounded backoff; TTL cleanup is scheduled; shutdown waits for in-flight creation and operations, is idempotent, and returns a cleanup summary; browser disconnect invalidates ephemeral sessions | Runtime tests added; not executed here |
+| F-04 | Runtime resilience tests | Added coverage for concurrent session creation, idle TTL cleanup, sensitive placeholder/aria-labelledby fields, disallowed redirect, popup closure, WebSocket blocking, Chromium process disconnect and shutdown during in-flight navigation | Test code committed; not executed here |
 | F-05 | package-lock.json | Not complete. A generated npm lockfile is deliberately not fabricated | Blocked: npm registry DNS/network is unavailable in the current execution environment |
 | F-06 | Build and MCP E2E | Test scripts exist; this remediation did not execute actual package installation, typecheck, build, MCP handshake or Browser E2E | Blocked: dependencies cannot be installed and the current runner cannot reach GitHub/npm or execute the required browser navigation |
 | F-07 | Lint and format | Added pinned ESLint/TypeScript-ESLint/Prettier dependencies, flat ESLint config, Prettier config, and npm scripts | Not verified until dependencies are installed and `npm run lint` / `npm run format:check` execute successfully |
@@ -38,7 +38,7 @@ The fill guard now considers input type/name/id, autocomplete, aria-label, aria-
 - Failed cleanup remains visible as `CLEANUP_PENDING` and blocks further use of that session.
 - Cleanup retries use capped exponential backoff (up to five attempts).
 - Idle sessions receive an expiry timer; expiry is no longer dependent only on a later Tool call.
-- Shutdown waits for asynchronous session creation to settle, closes contexts and browser, and returns a closed/failed/remaining summary.
+- Shutdown waits for asynchronous session creation and active operations to settle, is serialized/idempotent across concurrent callers, closes contexts and browser, and returns a closed/failed/remaining summary.
 - Chromium disconnect invalidates all ephemeral sessions and clears their timers.
 
 ### F-04 — added runtime tests
@@ -46,15 +46,17 @@ The fill guard now considers input type/name/id, autocomplete, aria-label, aria-
 `tests/runtime-resilience.ts` adds:
 - concurrent create-session capacity race;
 - automatic TTL cleanup of an idle session;
+- rejection of sensitive fields identified through placeholder and aria-labelledby;
 - redirect to a non-allowlisted origin;
 - popup closure and WebSocket blocking;
+- shutdown waiting for an in-flight navigation and concurrent shutdown idempotency;
 - Chromium process termination and session invalidation.
 
 These tests are source additions only. They must run on a host with installed npm packages, Chromium and loopback navigation permitted.
 
 ### F-07 — quality tooling
 
-- ESLint 10.17.0 + typescript-eslint 8.75.0 with flat config.
+- ESLint 10.17.0 + @eslint/js 10.0.1 + typescript-eslint 8.75.0 + globals 17.15.0 with flat config for JavaScript and TypeScript.
 - Prettier 3.10.2 with repository formatter settings.
 - Scripts: `lint`, `lint:fix`, `format`, `format:check`, and aggregate `check`.
 - Versions were selected as stable releases visible on 2026-12-13; verify registry resolution again when generating the lockfile.

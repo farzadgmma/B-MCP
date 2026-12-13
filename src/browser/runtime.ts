@@ -23,6 +23,8 @@ export class BrowserRuntime {
   private readonly sessions = new Map<string, Session>();
   private creating = 0;
   private readonly creationWaiters: Array<() => void> = [];
+  private readonly idleWaiters: Array<() => void> = [];
+  private closeAllPromise?: Promise<{ closed: number; failed: number; remaining: number }>;
   private closing = false;
 
   constructor(
@@ -156,15 +158,20 @@ export class BrowserRuntime {
       };
     } finally {
       session.busy = false;
+      this.notifyIfIdle();
     }
   }
 
   async closeAll() {
+    if (!this.closeAllPromise) this.closeAllPromise = this.performCloseAll();
+    return this.closeAllPromise;
+  }
+
+  private async performCloseAll() {
     this.closing = true;
     if (this.launchPromise) await this.launchPromise.catch(() => undefined);
-    if (this.creating > 0) {
-      await new Promise<void>((resolve) => this.creationWaiters.push(resolve));
-    }
+    await this.waitForCreations();
+    await this.waitForIdleSessions();
 
     const sessions = [...this.sessions.values()];
     let closed = 0;
@@ -398,11 +405,15 @@ export class BrowserRuntime {
     if (session.cleanupAttempts >= 5 || this.closing) return;
     const delayMs = Math.min(30_000, 500 * (2 ** (session.cleanupAttempts - 1)));
     session.expiryTimer = setTimeout(() => {
-      void this.closeSession(session.id).then((result) => {
-        if (!result.closed) {
-          process.stderr.write(`[b-mcp] session cleanup retry failed; session=${session.id}; attempts=${session.cleanupAttempts}\n`);
-        }
-      });
+      void this.closeSession(session.id)
+        .then((result) => {
+          if (!result.closed) {
+            process.stderr.write(`[b-mcp] session cleanup retry failed; session=${session.id}; attempts=${session.cleanupAttempts}\n`);
+          }
+        })
+        .catch(() => {
+          if (this.sessions.has(session.id) && !this.closing) this.scheduleCleanupRetry(session);
+        });
     }, delayMs);
     session.expiryTimer.unref?.();
   }
@@ -420,6 +431,7 @@ export class BrowserRuntime {
             if (session.expiryTimer) clearTimeout(session.expiryTimer);
           }
           this.sessions.clear();
+          this.notifyIfIdle();
         });
         return browser;
       });
@@ -456,6 +468,7 @@ export class BrowserRuntime {
       return await operation();
     } finally {
       session.busy = false;
+      this.notifyIfIdle();
       if (Date.now() >= session.expiresAt && this.sessions.has(session.id)) {
         void this.closeSession(session.id);
       }
@@ -505,8 +518,20 @@ export class BrowserRuntime {
   }
 
   private async waitForCreations() {
-    if (this.creating === 0) return;
-    await new Promise<void>((resolve) => this.creationWaiters.push(resolve));
+    while (this.creating > 0) {
+      await new Promise<void>((resolve) => this.creationWaiters.push(resolve));
+    }
+  }
+
+  private async waitForIdleSessions() {
+    while ([...this.sessions.values()].some((session) => session.busy)) {
+      await new Promise<void>((resolve) => this.idleWaiters.push(resolve));
+    }
+  }
+
+  private notifyIfIdle() {
+    if ([...this.sessions.values()].some((session) => session.busy)) return;
+    for (const resolve of this.idleWaiters.splice(0)) resolve();
   }
 
 }

@@ -219,6 +219,14 @@ Selector CSS/XPath عمومی در MVP غیرفعال یا محدود شود. ا
 }
 ```
 
+### Timeout و نتیجهٔ نامعلوم عملیات
+
+- `NAVIGATION_TIMEOUT`: زمان Navigation پایان یافته است؛ فقط در Scope محدود PoC می‌تواند retryable باشد.
+- `WAIT_TIMEOUT`: شرط انتظار read-only برقرار نشده است و می‌تواند با همان ورودی دوباره بررسی شود.
+- `ACTION_TIMEOUT`: Click/Fill/Press هنگام dispatch timeout شده است؛ `retryable=false` و `sideEffectState=UNKNOWN`.
+- `ACTION_OUTCOME_UNKNOWN`: خطای غیرقابل‌طبقه‌بندی پس از شروع dispatch تعاملی؛ `retryable=false` و `sideEffectState=UNKNOWN`.
+- Consumer نباید Action دارای `sideEffectState=UNKNOWN` را خودکار تکرار کند. در Control Plane آینده این وضعیت باید به `RECONCILIATION_REQUIRED` نگاشت شود.
+
 ## 5. تأیید عملیات حساس
 
 عملیات زیر باید پیش از اجرا نیازمند تأیید صریح UI باشند:
