@@ -3,7 +3,7 @@
 **Scope:** local, single-user, fixture-only MCP PoC.  
 **Branch:** `feat/poc-mcp-browser-runtime`.  
 **Reviewed base:** `main`; no PR was created and `main` was not modified.  
-**Last reviewed branch head before this status update:** `4c7eab801a0e7ad05ae366a65ce4ae8d0d10775c4649810eefcb034ccf3c35e6`.  
+**Last reviewed branch head before this status update:** `7bb13c542ad1841b9580cd4c2c88d8b1c9ea9cc59aa9a4f2f7fe738d05abdf63`.  
 
 > **Release truth:** adding tests is not the same as executing them. The full project test/build gate is still BLOCKED by unavailable npm/GitHub DNS and missing Playwright/MCP dependencies in the execution container. No browser or MCP E2E pass is claimed.
 
@@ -35,7 +35,7 @@
 - Automatic idle-session TTL expiry.
 - Challenge detection and stop behavior.
 - Snapshot maximum length and truncation flag.
-- Sensitive placeholder and aria-labelledby detection.
+- Sensitive placeholder, aria-labelledby and aria-describedby detection; explicit password-type controls are also rejected.
 - Missing and ambiguous locator rejection.
 - Navigation timeout is classified separately as retryable; click/fill/press timeouts are unknown and non-retryable.
 - Prompt-injection-like page text remains labelled as untrusted snapshot content.
