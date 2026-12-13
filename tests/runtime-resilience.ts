@@ -18,6 +18,8 @@ const fixtureHtml = `<!doctype html>
   <span id="security-label">Payment security code</span>
   <input id="security" aria-labelledby="security-label" type="text">
   <button data-testid="hidden-action" hidden type="button">Hidden action</button>
+  <input data-testid="hidden-fill" type="search" hidden>
+  <input data-testid="hidden-press" type="search" hidden>
   <button type="button">Duplicate action</button>
   <button type="button">Duplicate action</button>
   <button id="popup" type="button" onclick="window.open('https://example.com/'); document.querySelector('#popup-state').textContent='Popup requested';">Open popup</button>
@@ -235,22 +237,49 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
       }
     });
 
-    await t.test('marks click timeout as unknown and non-retryable', async () => {
+    await t.test('marks click, fill and press timeouts as unknown and non-retryable', async () => {
       const actionRuntime = makeRuntime(origin, 30_000, undefined, 500);
       const session = await actionRuntime.createSession();
       try {
         await actionRuntime.navigate(session.sessionId, origin);
-        await assert.rejects(
-          () => actionRuntime.click(session.sessionId, { kind: 'testId', name: 'hidden-action' }),
-          (error: unknown) => {
-            assert.ok(error instanceof BrowserDomainError);
-            const safe = error.toSafeObject();
-            assert.equal(safe.code, 'ACTION_TIMEOUT');
-            assert.equal(safe.retryable, false);
-            assert.equal(safe.sideEffectState, 'UNKNOWN');
-            return true;
+        const actions = [
+          {
+            name: 'click',
+            execute: () =>
+              actionRuntime.click(session.sessionId, {
+                kind: 'testId',
+                name: 'hidden-action'
+              })
+          },
+          {
+            name: 'fill',
+            execute: () =>
+              actionRuntime.fill(
+                session.sessionId,
+                { kind: 'testId', name: 'hidden-fill' },
+                'value'
+              )
+          },
+          {
+            name: 'press',
+            execute: () =>
+              actionRuntime.press(session.sessionId, {
+                kind: 'testId',
+                name: 'hidden-press'
+              }, 'Enter')
           }
-        );
+        ];
+
+        for (const action of actions) {
+          await assert.rejects(action.execute, (error: unknown) => {
+            assert.ok(error instanceof BrowserDomainError, action.name);
+            const safe = error.toSafeObject();
+            assert.equal(safe.code, 'ACTION_TIMEOUT', action.name);
+            assert.equal(safe.retryable, false, action.name);
+            assert.equal(safe.sideEffectState, 'UNKNOWN', action.name);
+            return true;
+          });
+        }
       } finally {
         await actionRuntime.closeSession(session.sessionId);
       }
