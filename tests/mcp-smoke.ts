@@ -97,19 +97,21 @@ try {
   const status = JSON.parse(contentText(statusCall)) as { status: string };
   assert.equal(status.status, 'READY');
 
-  const invalidStatusCall = await client.callTool({
-    name: 'browser.session.status',
-    arguments: { sessionId: 'not-a-uuid' }
-  });
-  assert.equal(invalidStatusCall.isError, true, 'invalid UUIDs must fail the MCP input contract');
+  await assert.rejects(
+    client.callTool({
+      name: 'browser.session.status',
+      arguments: { sessionId: 'not-a-uuid' }
+    }),
+    /Invalid arguments/,
+    'invalid UUIDs must be rejected as MCP protocol input errors'
+  );
 
-  const unexpectedFieldCall = await client.callTool({
-    name: 'browser.snapshot',
-    arguments: { sessionId: created.sessionId, unexpected: true }
-  });
-  assert.equal(
-    unexpectedFieldCall.isError,
-    true,
+  await assert.rejects(
+    client.callTool({
+      name: 'browser.snapshot',
+      arguments: { sessionId: created.sessionId, unexpected: true }
+    }),
+    /Invalid arguments/,
     'strict input schemas must reject unknown fields'
   );
 
