@@ -18,6 +18,8 @@ const fixtureHtml = `<!doctype html>
   <span id="security-label">Payment security code</span>
   <input id="security" aria-labelledby="security-label" type="text">
   <button data-testid="hidden-action" hidden type="button">Hidden action</button>
+  <button type="button">Duplicate action</button>
+  <button type="button">Duplicate action</button>
   <button id="popup" type="button" onclick="window.open('https://example.com/'); document.querySelector('#popup-state').textContent='Popup requested';">Open popup</button>
   <p id="popup-state">Popup idle</p>
   <button id="socket" type="button" onclick="const socket = new WebSocket('ws://127.0.0.1:1/ws'); socket.onclose = () => document.querySelector('#socket-state').textContent='Socket closed'; socket.onerror = () => document.querySelector('#socket-state').textContent='Socket blocked';">Open websocket</button>
@@ -38,11 +40,11 @@ const fixtureHtml = `<!doctype html>
 </body>
 </html>`;
 
-async function startFixture(): Promise<{ server: Server; origin: string }> {
+async function startFixture(redirectTarget = 'https://example.com/'): Promise<{ server: Server; origin: string }> {
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     if (url.pathname === '/redirect') {
-      response.writeHead(302, { location: 'https://example.com/' }).end();
+      response.writeHead(302, { location: redirectTarget }).end();
       return;
     }
     if (url.pathname === '/challenge') {
@@ -184,6 +186,23 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
       }
     });
 
+    await t.test('rejects missing and ambiguous locators before dispatch', async () => {
+      const session = await runtime.createSession();
+      try {
+        await runtime.navigate(session.sessionId, origin);
+        await assert.rejects(
+          () => runtime.click(session.sessionId, { kind: 'text', name: 'Missing action', exact: true }),
+          (error: unknown) => error instanceof BrowserDomainError && error.code === 'LOCATOR_NOT_FOUND'
+        );
+        await assert.rejects(
+          () => runtime.click(session.sessionId, { kind: 'text', name: 'Duplicate action', exact: true }),
+          (error: unknown) => error instanceof BrowserDomainError && error.code === 'AMBIGUOUS_LOCATOR'
+        );
+      } finally {
+        await runtime.closeSession(session.sessionId);
+      }
+    });
+
     await t.test('marks click timeout as unknown and non-retryable', async () => {
       const actionRuntime = makeRuntime(origin, 30_000, undefined, 500);
       const session = await actionRuntime.createSession();
@@ -205,10 +224,32 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
       }
     });
 
-    await t.test('blocks redirects to origins outside the fixture allowlist', async () => {
-      const session = await runtime.createSession();
-      await assert.rejects(() => runtime.navigate(session.sessionId, `${origin}/redirect`));
-      await runtime.closeSession(session.sessionId);
+    await t.test('blocks redirects before the unapproved destination receives a request', async () => {
+      let targetRequests = 0;
+      const targetServer = createServer((_request, response) => {
+        targetRequests += 1;
+        response.writeHead(200).end('must never be reached');
+      });
+      targetServer.listen(0, '127.0.0.1');
+      await once(targetServer, 'listening');
+      const targetAddress = targetServer.address();
+      if (!targetAddress || typeof targetAddress === 'string') {
+        throw new Error('redirect target did not bind');
+      }
+
+      const redirectFixture = await startFixture(`http://127.0.0.1:${targetAddress.port}/blocked`);
+      const redirectRuntime = makeRuntime(redirectFixture.origin);
+      try {
+        const session = await redirectRuntime.createSession();
+        await assert.rejects(
+          () => redirectRuntime.navigate(session.sessionId, `${redirectFixture.origin}/redirect`)
+        );
+        assert.equal(targetRequests, 0, 'the disallowed redirect target must not receive traffic');
+      } finally {
+        await redirectRuntime.closeAll();
+        await new Promise<void>((resolve) => redirectFixture.server.close(() => resolve()));
+        await new Promise<void>((resolve) => targetServer.close(() => resolve()));
+      }
     });
 
     await t.test('closes popups and blocks websocket connections', async () => {
