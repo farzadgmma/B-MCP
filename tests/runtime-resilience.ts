@@ -17,6 +17,9 @@ const fixtureHtml = `<!doctype html>
   <input id="password" name="password" type="text" placeholder="Enter account password">
   <span id="security-label">Payment security code</span>
   <input id="security" aria-labelledby="security-label" type="text">
+  <span id="payment-hint">One-time password verification</span>
+  <input data-testid="described-by-secret" aria-describedby="payment-hint" type="text">
+  <input data-testid="password-type" type="password">
   <button data-testid="hidden-action" hidden type="button">Hidden action</button>
   <input data-testid="hidden-fill" type="search" hidden>
   <input data-testid="hidden-press" type="search" hidden>
@@ -235,6 +238,28 @@ test('runtime lifecycle and browser boundary resilience', async (t) => {
             runtime.fill(
               session.sessionId,
               { kind: 'label', name: 'Payment security code' },
+              'must-not-enter'
+            ),
+          (error: unknown) =>
+            error instanceof Error && 'code' in error && error.code === 'SENSITIVE_FIELD_BLOCKED'
+        );
+
+        await assert.rejects(
+          () =>
+            runtime.fill(
+              session.sessionId,
+              { kind: 'testId', name: 'described-by-secret' },
+              'must-not-enter'
+            ),
+          (error: unknown) =>
+            error instanceof Error && 'code' in error && error.code === 'SENSITIVE_FIELD_BLOCKED'
+        );
+
+        await assert.rejects(
+          () =>
+            runtime.fill(
+              session.sessionId,
+              { kind: 'testId', name: 'password-type' },
               'must-not-enter'
             ),
           (error: unknown) =>
