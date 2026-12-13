@@ -80,10 +80,17 @@ test('fixture config fails closed for production or public origins', () => {
 test('blocks password, authentication, payment and financial form metadata', () => {
   for (const marker of [
     'password', 'otp_code', 'access_token', 'credit card number', 'debit_card',
-    'billing address', 'cvv', 'IBAN', 'routing_number', 'recovery code',
+    'billing address', 'cvv', 'cvc', 'IBAN', 'routing_number', 'recovery code',
     'رمز عبور', 'شماره کارت', 'کد تأیید'
   ]) {
     assert.equal(isSensitiveField(marker), true, `expected ${marker} to be classified sensitive`);
   }
   assert.equal(isSensitiveField('Search query'), false);
+});
+
+test('sensitive-field metadata includes placeholder and aria-labelledby content', () => {
+  assert.equal(isSensitiveField('type=text placeholder=Enter your account password'), true);
+  assert.equal(isSensitiveField('aria-labelledby=payment-security-code'), true);
+  assert.equal(isSensitiveField('aria-labelledby=عنوان کد ملی'), true);
+  assert.equal(isSensitiveField('placeholder=Search products'), false);
 });

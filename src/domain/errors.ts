@@ -8,8 +8,12 @@ export type BrowserErrorCode =
   | 'SESSION_NOT_FOUND'
   | 'SESSION_EXPIRED'
   | 'SESSION_BUSY'
+  | 'SESSION_CLEANUP_PENDING'
   | 'SESSION_LIMIT_REACHED'
   | 'NAVIGATION_TIMEOUT'
+  | 'ACTION_TIMEOUT'
+  | 'ACTION_OUTCOME_UNKNOWN'
+  | 'WAIT_TIMEOUT'
   | 'LOCATOR_NOT_FOUND'
   | 'AMBIGUOUS_LOCATOR'
   | 'SENSITIVE_FIELD_BLOCKED'
@@ -18,6 +22,8 @@ export type BrowserErrorCode =
   | 'RESOURCE_LIMIT_EXCEEDED'
   | 'BROWSER_UNAVAILABLE'
   | 'INTERNAL_ERROR';
+
+export type SideEffectState = 'NOT_STARTED' | 'MAY_HAVE_STARTED' | 'CONFIRMED' | 'UNKNOWN';
 
 const SAFE_MESSAGES: Record<BrowserErrorCode, string> = {
   INVALID_ARGUMENT: 'ورودی درخواست معتبر نیست.',
@@ -29,8 +35,12 @@ const SAFE_MESSAGES: Record<BrowserErrorCode, string> = {
   SESSION_NOT_FOUND: 'نشست مرورگر پیدا نشد.',
   SESSION_EXPIRED: 'نشست مرورگر منقضی شده است.',
   SESSION_BUSY: 'نشست در حال اجرای عملیات دیگری است.',
+  SESSION_CLEANUP_PENDING: 'پاک‌سازی نشست کامل نشده و دسترسی به آن مسدود است.',
   SESSION_LIMIT_REACHED: 'سقف نشست‌های فعال پر شده است.',
   NAVIGATION_TIMEOUT: 'زمان مجاز بارگذاری صفحه پایان یافت.',
+  ACTION_TIMEOUT: 'زمان عملیات تعاملی پایان یافت؛ نتیجه عملیات ممکن است نامشخص باشد.',
+  ACTION_OUTCOME_UNKNOWN: 'نتیجه عملیات تعاملی نامشخص است؛ اجرای مجدد خودکار ممنوع است.',
+  WAIT_TIMEOUT: 'شرط انتظار در زمان مجاز برقرار نشد.',
   LOCATOR_NOT_FOUND: 'عنصر موردنظر پیدا نشد.',
   AMBIGUOUS_LOCATOR: 'Locator بیش از یک عنصر را شناسایی می‌کند.',
   SENSITIVE_FIELD_BLOCKED: 'پرکردن فیلد حساس از طریق Tool مجاز نیست.',
@@ -41,25 +51,43 @@ const SAFE_MESSAGES: Record<BrowserErrorCode, string> = {
   INTERNAL_ERROR: 'خطای داخلی رخ داد.'
 };
 
+export interface BrowserDomainErrorOptions {
+  readonly cause?: unknown;
+  readonly retryable?: boolean;
+  readonly correlationId?: string;
+  readonly sideEffectState?: SideEffectState;
+}
+
 export class BrowserDomainError extends Error {
   readonly code: BrowserErrorCode;
   readonly retryable: boolean;
   readonly correlationId: string;
+  readonly sideEffectState?: SideEffectState;
 
-  constructor(code: BrowserErrorCode, options: { cause?: unknown; retryable?: boolean; correlationId?: string } = {}) {
+  constructor(code: BrowserErrorCode, options: BrowserDomainErrorOptions = {}) {
     super(SAFE_MESSAGES[code], options.cause === undefined ? undefined : { cause: options.cause });
     this.name = 'BrowserDomainError';
     this.code = code;
     this.retryable = options.retryable ?? false;
     this.correlationId = options.correlationId ?? globalThis.crypto.randomUUID();
+    if (options.sideEffectState !== undefined) {
+      this.sideEffectState = options.sideEffectState;
+    }
   }
 
-  toSafeObject(): { code: BrowserErrorCode; message: string; retryable: boolean; correlationId: string } {
+  toSafeObject(): {
+    code: BrowserErrorCode;
+    message: string;
+    retryable: boolean;
+    correlationId: string;
+    sideEffectState?: SideEffectState;
+  } {
     return {
       code: this.code,
       message: this.message,
       retryable: this.retryable,
-      correlationId: this.correlationId
+      correlationId: this.correlationId,
+      ...(this.sideEffectState === undefined ? {} : { sideEffectState: this.sideEffectState })
     };
   }
 }

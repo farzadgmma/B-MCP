@@ -5,17 +5,23 @@
   "type": "module",
   "description": "Secure, fixture-first Browser Automation MCP server",
   "engines": {
-    "node": ">=22.9.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "dev": "node --env-file-if-exists=.env --import tsx src/index.ts",
     "start": "node --env-file-if-exists=.env dist/index.js",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test:unit": "tsc -p tsconfig.domain-test.json && node --test tests/unit/*.test.mjs",
     "test:browser": "node --import tsx tests/browser-smoke.ts",
     "test:mcp": "node --import tsx tests/mcp-smoke.ts",
-    "test": "npm run test:unit && npm run test:browser && npm run test:mcp",
+    "test:runtime": "node --import tsx --test tests/runtime-resilience.ts",
+    "test": "npm run test:unit && npm run test:browser && npm run test:mcp && npm run test:runtime",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
     "fixture:serve": "node scripts/serve-fixture.mjs"
   },
   "dependencies": {
@@ -26,7 +32,10 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "2.5.0",
     "@types/node": "26.6.12",
+    "eslint": "10.17.0",
+    "prettier": "3.10.2",
     "tsx": "4.23.15",
-    "typescript": "5.8.3"
+    "typescript": "5.8.3",
+    "typescript-eslint": "8.75.0"
   }
 }

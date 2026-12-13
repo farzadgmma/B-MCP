@@ -12,6 +12,9 @@ interface Session {
   page: Page;
   expiresAt: number;
   busy: boolean;
+  cleanupPending: boolean;
+  cleanupAttempts: number;
+  expiryTimer?: ReturnType<typeof setTimeout>;
 }
 
 export class BrowserRuntime {
@@ -19,9 +22,17 @@ export class BrowserRuntime {
   private launchPromise?: Promise<Browser>;
   private readonly sessions = new Map<string, Session>();
   private creating = 0;
+  private readonly creationWaiters: Array<() => void> = [];
   private closing = false;
 
-  constructor(private readonly config: BrowserConfig) {}
+  constructor(
+    private readonly config: BrowserConfig,
+    private readonly launchBrowser: () => Promise<Browser> = () =>
+      chromium.launch({
+        headless: config.headless,
+        ...(config.executablePath ? { executablePath: config.executablePath } : {})
+      })
+  ) {}
 
   health() {
     return {
@@ -45,8 +56,7 @@ export class BrowserRuntime {
     }
     if (this.config.allowedOrigins.size === 0) throw new BrowserDomainError('DOMAIN_NOT_ALLOWED');
 
-    // Reserve capacity synchronously before the first await; otherwise two
-    // concurrent calls could both pass the maximum-session check.
+    // Reserve capacity synchronously before the first browser-related await.
     this.creating += 1;
     let context: BrowserContext | undefined;
     try {
@@ -80,7 +90,21 @@ export class BrowserRuntime {
       if (this.closing) throw new BrowserDomainError('BROWSER_UNAVAILABLE');
       const id = randomUUID();
       const expiresAt = Date.now() + this.config.sessionTtlMs;
-      this.sessions.set(id, { id, context, page, expiresAt, busy: false });
+      const session: Session = {
+        id,
+        context,
+        page,
+        expiresAt,
+        busy: false,
+        cleanupPending: false,
+        cleanupAttempts: 0
+      };
+      session.expiryTimer = setTimeout(() => {
+        void this.expireSession(id);
+      }, this.config.sessionTtlMs);
+      session.expiryTimer.unref?.();
+      this.sessions.set(id, session);
+
       return {
         sessionId: id,
         status: 'READY' as const,
@@ -93,6 +117,9 @@ export class BrowserRuntime {
       throw new BrowserDomainError('BROWSER_UNAVAILABLE', { cause: error });
     } finally {
       this.creating -= 1;
+      if (this.creating === 0) {
+        for (const resolve of this.creationWaiters.splice(0)) resolve();
+      }
     }
   }
 
@@ -100,7 +127,7 @@ export class BrowserRuntime {
     const session = this.getSession(sessionId);
     return {
       sessionId,
-      status: session.busy ? 'BUSY' : 'READY',
+      status: session.cleanupPending ? 'CLEANUP_PENDING' : session.busy ? 'BUSY' : 'READY',
       expiresAt: new Date(session.expiresAt).toISOString(),
       currentOrigin: safeOrigin(session.page.url())
     };
@@ -108,25 +135,75 @@ export class BrowserRuntime {
 
   async closeSession(sessionId: string) {
     const session = this.sessions.get(sessionId);
-    if (!session) return { sessionId, closed: true, cleanupStatus: 'ALREADY_CLOSED' };
+    if (!session) return { sessionId, closed: true, cleanupStatus: 'ALREADY_CLOSED' as const };
     if (session.busy) throw new BrowserDomainError('SESSION_BUSY', { retryable: true });
-    this.sessions.delete(sessionId);
+
+    session.busy = true;
+    if (session.expiryTimer) clearTimeout(session.expiryTimer);
     try {
       await session.context.close();
-      return { sessionId, closed: true, cleanupStatus: 'CLEAN' };
+      this.sessions.delete(sessionId);
+      return { sessionId, closed: true, cleanupStatus: 'CLEAN' as const };
     } catch {
-      return { sessionId, closed: true, cleanupStatus: 'CLEANUP_WARNING' };
+      session.cleanupPending = true;
+      session.cleanupAttempts += 1;
+      this.scheduleCleanupRetry(session);
+      return {
+        sessionId,
+        closed: false,
+        cleanupStatus: 'RETRY_REQUIRED' as const,
+        cleanupAttempts: session.cleanupAttempts
+      };
+    } finally {
+      session.busy = false;
     }
   }
 
   async closeAll() {
     this.closing = true;
     if (this.launchPromise) await this.launchPromise.catch(() => undefined);
+    if (this.creating > 0) {
+      await new Promise<void>((resolve) => this.creationWaiters.push(resolve));
+    }
+
     const sessions = [...this.sessions.values()];
-    this.sessions.clear();
-    await Promise.allSettled(sessions.map((session) => session.context.close()));
-    if (this.browser?.isConnected()) await this.browser.close().catch(() => undefined);
+    let closed = 0;
+    let failed = 0;
+    for (const session of sessions) {
+      if (session.expiryTimer) clearTimeout(session.expiryTimer);
+      try {
+        await session.context.close();
+        this.sessions.delete(session.id);
+        closed += 1;
+      } catch {
+        session.cleanupPending = true;
+        session.cleanupAttempts += 1;
+        failed += 1;
+      }
+    }
+
+    let browserClosed = false;
+    if (this.browser?.isConnected()) {
+      try {
+        await this.browser.close();
+        browserClosed = true;
+      } catch {
+        // Preserve unresolved cleanup state for the caller's shutdown report.
+      }
+    } else if (!this.browser) {
+      browserClosed = this.sessions.size === 0;
+    }
+
+    // Closing the browser process tears down every remaining ephemeral context.
+    if (browserClosed) {
+      for (const session of this.sessions.values()) {
+        if (session.expiryTimer) clearTimeout(session.expiryTimer);
+      }
+      this.sessions.clear();
+      failed = 0;
+    }
     this.browser = undefined;
+    return { closed, failed, remaining: this.sessions.size };
   }
 
   async navigate(sessionId: string, rawUrl: string) {
@@ -147,7 +224,7 @@ export class BrowserRuntime {
         };
       } catch (error) {
         if (error instanceof BrowserDomainError) throw error;
-        if (/timeout/i.test(error instanceof Error ? error.message : '')) {
+        if (isTimeoutError(error)) {
           throw new BrowserDomainError('NAVIGATION_TIMEOUT', { cause: error, retryable: true });
         }
         throw new BrowserDomainError('BROWSER_UNAVAILABLE', { cause: error });
@@ -183,7 +260,11 @@ export class BrowserRuntime {
     return this.withLock(session, async () => {
       await this.assertNoChallenge(session.page);
       await this.assertUnique(locator);
-      await locator.click({ timeout: this.config.actionTimeoutMs });
+      try {
+        await locator.click({ timeout: this.config.actionTimeoutMs });
+      } catch (error) {
+        throw this.unknownActionError(error);
+      }
       await this.assertNoChallenge(session.page);
       this.assertCurrentOrigin(session.page);
       return { clicked: true, origin: safeOrigin(session.page.url()) };
@@ -201,12 +282,30 @@ export class BrowserRuntime {
       const field = await locator.evaluate((element) => {
         const input = element as HTMLInputElement | HTMLTextAreaElement;
         const labels = Array.from(input.labels ?? []).map((label) => label.innerText).join(' ');
+        const labelledByIds = (element.getAttribute('aria-labelledby') ?? '')
+          .split(/\s+/)
+          .filter(Boolean);
+        const labelledByText = labelledByIds
+          .map((id) => element.ownerDocument.getElementById(id)?.textContent ?? '')
+          .join(' ');
+        const describedByIds = (element.getAttribute('aria-describedby') ?? '')
+          .split(/\s+/)
+          .filter(Boolean);
+        const describedByText = describedByIds
+          .map((id) => element.ownerDocument.getElementById(id)?.textContent ?? '')
+          .join(' ');
         const metadata = [
           input.getAttribute('type'),
           input.getAttribute('name'),
           input.id,
           input.getAttribute('autocomplete'),
           input.getAttribute('aria-label'),
+          input.getAttribute('aria-labelledby'),
+          labelledByText,
+          input.getAttribute('aria-describedby'),
+          describedByText,
+          input.getAttribute('placeholder'),
+          input.getAttribute('title'),
           labels
         ].join(' ');
         const tag = input.tagName.toLowerCase();
@@ -222,7 +321,11 @@ export class BrowserRuntime {
         throw new BrowserDomainError('SENSITIVE_FIELD_BLOCKED');
       }
 
-      await locator.fill(value, { timeout: this.config.actionTimeoutMs });
+      try {
+        await locator.fill(value, { timeout: this.config.actionTimeoutMs });
+      } catch (error) {
+        throw this.unknownActionError(error);
+      }
       await this.assertNoChallenge(session.page);
       this.assertCurrentOrigin(session.page);
       return { filled: true };
@@ -236,7 +339,11 @@ export class BrowserRuntime {
     return this.withLock(session, async () => {
       await this.assertNoChallenge(session.page);
       await this.assertUnique(locator);
-      await locator.press(safeKey, { timeout: this.config.actionTimeoutMs });
+      try {
+        await locator.press(safeKey, { timeout: this.config.actionTimeoutMs });
+      } catch (error) {
+        throw this.unknownActionError(error);
+      }
       await this.assertNoChallenge(session.page);
       this.assertCurrentOrigin(session.page);
       return { pressed: safeKey };
@@ -251,7 +358,14 @@ export class BrowserRuntime {
     const timeout = Math.min(timeoutMs ?? this.config.actionTimeoutMs, this.config.actionTimeoutMs);
     return this.withLock(session, async () => {
       await this.assertNoChallenge(session.page);
-      await session.page.getByText(text, { exact: true }).waitFor({ state: 'visible', timeout });
+      try {
+        await session.page.getByText(text, { exact: true }).waitFor({ state: 'visible', timeout });
+      } catch (error) {
+        if (isTimeoutError(error)) {
+          throw new BrowserDomainError('WAIT_TIMEOUT', { cause: error, retryable: true });
+        }
+        throw error;
+      }
       await this.assertNoChallenge(session.page);
       this.assertCurrentOrigin(session.page);
       return { condition: 'text-visible', matched: true };
@@ -268,19 +382,45 @@ export class BrowserRuntime {
     const expired = [...this.sessions.values()].filter(
       (session) => Date.now() >= session.expiresAt && !session.busy
     );
-    for (const session of expired) this.sessions.delete(session.id);
-    await Promise.allSettled(expired.map((session) => session.context.close()));
+    await Promise.all(expired.map((session) => this.closeSession(session.id)));
+  }
+
+  private async expireSession(sessionId: string) {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.busy) return;
+    const result = await this.closeSession(sessionId);
+    if (!result.closed) {
+      process.stderr.write(`[b-mcp] session cleanup pending; session=${sessionId}; attempts=${'cleanupAttempts' in result ? result.cleanupAttempts : 0}\n`);
+    }
+  }
+
+  private scheduleCleanupRetry(session: Session) {
+    if (session.cleanupAttempts >= 5 || this.closing) return;
+    const delayMs = Math.min(30_000, 500 * (2 ** (session.cleanupAttempts - 1)));
+    session.expiryTimer = setTimeout(() => {
+      void this.closeSession(session.id).then((result) => {
+        if (!result.closed) {
+          process.stderr.write(`[b-mcp] session cleanup retry failed; session=${session.id}; attempts=${session.cleanupAttempts}\n`);
+        }
+      });
+    }, delayMs);
+    session.expiryTimer.unref?.();
   }
 
   private async getBrowser(): Promise<Browser> {
     if (this.closing) throw new BrowserDomainError('BROWSER_UNAVAILABLE');
     if (this.browser?.isConnected()) return this.browser;
     if (!this.launchPromise) {
-      const launch = chromium.launch({
-        headless: this.config.headless,
-        ...(this.config.executablePath ? { executablePath: this.config.executablePath } : {})
-      }).then((browser) => {
+      const launch = this.launchBrowser().then((browser) => {
         this.browser = browser;
+        browser.on('disconnected', () => {
+          if (this.browser === browser) this.browser = undefined;
+          // A crashed/disconnected browser invalidates all its ephemeral contexts.
+          for (const session of this.sessions.values()) {
+            if (session.expiryTimer) clearTimeout(session.expiryTimer);
+          }
+          this.sessions.clear();
+        });
         return browser;
       });
       this.launchPromise = launch;
@@ -300,6 +440,7 @@ export class BrowserRuntime {
     }
     const session = this.sessions.get(sessionId);
     if (!session) throw new BrowserDomainError('SESSION_NOT_FOUND');
+    if (session.cleanupPending) throw new BrowserDomainError('SESSION_CLEANUP_PENDING');
     if (Date.now() >= session.expiresAt) {
       if (!session.busy) void this.closeSession(sessionId);
       throw new BrowserDomainError('SESSION_EXPIRED');
@@ -309,15 +450,10 @@ export class BrowserRuntime {
 
   private async withLock<T>(session: Session, operation: () => Promise<T>): Promise<T> {
     if (session.busy) throw new BrowserDomainError('SESSION_BUSY', { retryable: true });
+    if (session.cleanupPending) throw new BrowserDomainError('SESSION_CLEANUP_PENDING');
     session.busy = true;
     try {
       return await operation();
-    } catch (error) {
-      if (error instanceof BrowserDomainError) throw error;
-      if (/timeout/i.test(error instanceof Error ? error.message : '')) {
-        throw new BrowserDomainError('NAVIGATION_TIMEOUT', { cause: error, retryable: true });
-      }
-      throw new BrowserDomainError('BROWSER_UNAVAILABLE', { cause: error });
     } finally {
       session.busy = false;
       if (Date.now() >= session.expiresAt && this.sessions.has(session.id)) {
@@ -342,6 +478,17 @@ export class BrowserRuntime {
     if (count !== 1) throw new BrowserDomainError('AMBIGUOUS_LOCATOR');
   }
 
+  private unknownActionError(error: unknown): BrowserDomainError {
+    return new BrowserDomainError(
+      isTimeoutError(error) ? 'ACTION_TIMEOUT' : 'ACTION_OUTCOME_UNKNOWN',
+      {
+        cause: error,
+        retryable: false,
+        sideEffectState: 'UNKNOWN'
+      }
+    );
+  }
+
   private assertCurrentOrigin(page: Page) {
     if (!page.url() || !isOriginAllowed(page.url(), { allowedOrigins: this.config.allowedOrigins })) {
       throw new BrowserDomainError('DOMAIN_NOT_ALLOWED');
@@ -356,6 +503,16 @@ export class BrowserRuntime {
     ).count().then((count) => count > 0).catch(() => false);
     if (marker || iframe) throw new BrowserDomainError('CHALLENGE_REQUIRES_USER');
   }
+
+  private async waitForCreations() {
+    if (this.creating === 0) return;
+    await new Promise<void>((resolve) => this.creationWaiters.push(resolve));
+  }
+
+}
+
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof Error && /timeout/i.test(error.message);
 }
 
 function safeOrigin(raw: string): string | null {
