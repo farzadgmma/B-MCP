@@ -88,6 +88,53 @@ test('blocks password, authentication, payment and financial form metadata', () 
   assert.equal(isSensitiveField('Search query'), false);
 });
 
+test('rejects malformed, oversized and unsupported navigation URLs', () => {
+  for (const url of [
+    '',
+    'x'.repeat(2_049),
+    'blob:http://127.0.0.1:4173/id',
+    'ftp://127.0.0.1:4173/file',
+    'http://localhost.:4173/',
+    'http://[::ffff:7f00:1]:4173/',
+    'http://192.168.1.10:4173/',
+    'http://[fe80::1]:4173/'
+  ]) {
+    assert.throws(
+      () => validateNavigationUrl(url, { allowedOrigins }),
+      BrowserDomainError,
+      `expected URL to be rejected: ${url.slice(0, 80)}`
+    );
+  }
+});
+
+test('enforces configuration bounds and rejects non-loopback origins', () => {
+  for (const env of [
+    { NODE_ENV: 'test', BROWSER_MAX_SESSIONS: '5' },
+    { NODE_ENV: 'test', BROWSER_SESSION_TTL_MS: '29999' },
+    { NODE_ENV: 'test', BROWSER_SESSION_TTL_MS: '3600001' },
+    { NODE_ENV: 'test', BROWSER_ACTION_TIMEOUT_MS: '499' },
+    { NODE_ENV: 'test', BROWSER_NAVIGATION_TIMEOUT_MS: '60001' },
+    { NODE_ENV: 'test', BROWSER_MAX_SNAPSHOT_CHARS: '999' },
+    { NODE_ENV: 'test', BROWSER_ALLOWED_ORIGINS: 'http://192.168.1.10:4173' },
+    { NODE_ENV: 'test', BROWSER_ALLOWED_ORIGINS: 'http://localhost.:4173' }
+  ]) {
+    assert.throws(() => loadBrowserConfig(env));
+  }
+});
+
+test('accepts only valid locator names and rejects unsupported/system keys', () => {
+  for (const locator of [
+    { kind: 'label', name: '' },
+    { kind: 'placeholder', name: ' '.repeat(4) },
+    { kind: 'testId', name: 'x'.repeat(121) }
+  ]) {
+    assert.throws(() => validateLocator(locator), BrowserDomainError);
+  }
+  for (const key of ['Control+L', 'Alt+F4', 'Meta+R', 'Shift+Insert', 'F12']) {
+    assert.throws(() => validateKey(key), BrowserDomainError);
+  }
+});
+
 test('unknown interactive outcomes are explicitly non-retryable', () => {
   const error = new BrowserDomainError('ACTION_TIMEOUT', {
     retryable: false,
