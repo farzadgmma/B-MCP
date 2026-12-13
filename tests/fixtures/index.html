@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>B-MCP Local Test Fixture</title>
+</head>
+<body>
+  <main>
+    <h1>B-MCP browser fixture</h1>
+    <form id="fixture-form">
+      <label for="query">Search</label>
+      <input id="query" name="query" type="search" autocomplete="off">
+      <button type="button" id="submit">Submit</button>
+    </form>
+    <p role="status" aria-live="polite">Ready</p>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password">
+  </main>
+  <script>
+    document.querySelector('#submit').addEventListener('click', () => {
+      const value = document.querySelector('#query').value;
+      document.querySelector('[role="status"]').textContent = `Submitted: ${value}`;
+    });
+  </script>
+</body>
+</html>

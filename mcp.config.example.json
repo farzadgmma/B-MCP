@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "b-mcp-browser": {
+      "command": "node",
+      "args": ["--import", "tsx", "/ABSOLUTE/PATH/TO/B-MCP/src/index.ts"],
+      "cwd": "/ABSOLUTE/PATH/TO/B-MCP",
+      "env": {
+        "NODE_ENV": "development",
+        "BROWSER_RUNTIME_MODE": "fixture",
+        "BROWSER_ALLOWED_ORIGINS": "http://127.0.0.1:4173",
+        "BROWSER_HEADLESS": "true",
+        "BROWSER_MAX_SESSIONS": "1"
+      }
+    }
+  }
+}

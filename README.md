@@ -1,53 +1,85 @@
 # B-MCP — Browser Automation Infrastructure
 
-زیرساخت مستقل اتوماسیون مرورگر با رابط [Model Context Protocol (MCP)](https://modelcontextprotocol.io/)، طراحی‌شده برای اتصال امن Agentها به مرورگرهای محلی یا Workerهای ایزوله.
+**Current delivery:** fixture-only single-user MCP PoC, in branch `feat/poc-mcp-browser-runtime`.
 
-> **وضعیت فعلی:** این Repository در مرحلهٔ Architecture / Documentation Baseline است. در این Commit فقط اسناد مهندسی و فایل‌های پایه منتشر می‌شوند؛ هنوز MCP Server، Browser Worker یا Local Companion پیاده‌سازی نشده است.
+> This implementation intentionally does not automate ChatGPT Consumer Web, Arena, or other third-party sites. It does not solve or bypass CAPTCHA/Turnstile/Cloudflare challenges. The only supported target in this PoC is an explicitly allowlisted loopback test fixture.
 
-## هدف معماری
+## Requirements
 
-- MCP Server مستقل از LLM/Model Router.
-- Local Companion با اتصال outbound امن به Device Gateway.
-- Remote Browser Worker در Sandbox و با Egress Policy.
-- Session/Job/Approval پایدار در Control Plane.
-- Playwright به‌عنوان Adapter مرورگر، با Process/Container isolation متناسب با سطح اعتماد.
-- API رسمی Providerها به‌جای اتوماسیون UI وقتی API مجاز وجود دارد.
-- توقف ایمن در CAPTCHA/Anti-Bot و درخواست تأیید انسانی فقط در صورت مجازبودن ادامهٔ Workflow.
+- Recommended deployment runtime: Node.js 26 LTS (`.nvmrc`).
+- Node.js 22+ is accepted for local development; Playwright documents Node 22.x, 24.x and 26.x as supported lines.
+- npm with registry access.
+- Chromium installed by `npx playwright install chromium`, or set `BROWSER_EXECUTABLE_PATH` to a compatible installed Chromium.
 
-## شروع مطالعه
+## Install
 
-1. [README بستهٔ مهندسی](docs/engineering/00-README.md)
-2. [نمای کلان معماری](docs/engineering/01-architecture-overview.md)
-3. [نیازمندی‌های سیستم](docs/engineering/02-requirements.md)
-4. [Architecture Decision Records](docs/engineering/03-architecture-decisions.md)
-5. [مدل تهدید و امنیت](docs/engineering/06-security-threat-model.md)
-6. [قرارداد ابزارهای MCP](docs/engineering/05-mcp-tool-contracts.md)
-7. [بک‌لاگ اجرایی](docs/engineering/08-engineering-backlog.md)
-8. [دستور اجرای ایجنت](docs/engineering/14-agent-execution-instructions.md)
-9. [گزارش ممیزی فنی](docs/engineering/17-technical-audit-and-change-log.md)
+```bash
+nvm install 26
+nvm use 26
+npm install
+npx playwright install chromium
+cp .env.example .env
+```
 
-فهرست کامل در [Manifest](docs/engineering/MANIFEST.md) قرار دارد.
+The repository does not commit a fabricated lockfile. Generate and commit `package-lock.json` only after a real `npm install` from a reachable registry.
 
-## محدودهٔ اولین PoC
+## Run locally
 
-PoC باید تک‌کاربره و فقط روی Test Fixture تحت مالکیت پروژه باشد: MCP Server محلی با `stdio`، Chromium مدیریت‌شده، Session موقت، Navigation، Snapshot محدود، تعامل غیرحساس و Cleanup قابل اثبات. اتصال به سایت‌های ثالث، ChatGPT Consumer Web، Arena، CAPTCHA Solver، Persistent Profile، Remote Worker و چندمستاجری Production خارج از این فازند.
+Terminal 1 — start the owned fixture, bound to loopback only:
 
-## اصول امنیتی غیرقابل مذاکره
+```bash
+npm run fixture:serve
+```
 
-- هیچ CDP/Browser WebSocket روی شبکهٔ عمومی یا LAN منتشر نشود.
-- Default Chrome Profile کاربر Attach نشود؛ Profile اختصاصی و قابل حذف استفاده شود.
-- BrowserContext به‌تنهایی مرز امنیتی OS برای چندمستاجری نیست.
-- `tenantId`/`userId` از Tool Argument مدل منبع مجوز نیست.
-- هیچ CAPTCHA/Turnstile/Anti-Bot bypass یا solver/Token injection ساخته نشود.
-- هیچ arbitrary JavaScript، Shell، raw CDP یا Cookie Export Tool ارائه نشود.
-- Approval فقط از UI احراز‌شده، یک‌بارمصرف و bind شده به همان عملیات صادر شود.
-- side effect با outcome نامعلوم retry نشود؛ ابتدا reconciliation لازم است.
-- Secret، Cookie، Storage State، Profile و Trace محرمانه وارد Git نشوند.
+Terminal 2 — start the MCP Server. The npm script loads the local `.env` file (created from `.env.example` above):
 
-## اجرای پروژه
+```bash
+npm run dev
+```
 
-ابتدا فازهای B0 و B1 از بک‌لاگ را انجام دهید. ADRها تا پایان Design Freeze در وضعیت Proposed هستند. مطابق روند فعلی پروژه، تست/Build روی سرور و Docker اجرا و با فرمان، Exit Code، نسخه‌ها و شواهد مستند می‌شود؛ GitHub Actions/CI و PR پیش‌فرض تحویل نیستند.
+The MCP Server uses stdio. stdout is reserved for MCP JSON-RPC; logs go to stderr. Register it in a local MCP host using `mcp.config.example.json` and replace the absolute path.
 
-## License
+## Tools in this PoC
 
-تا زمان بررسی وابستگی‌ها و تصمیم مالک Repository، مجوز نرم‌افزاری در این Repository اعلام نشده است. نبود فایل LICENSE به معنی اعطای خودکار مجوز استفاده یا توزیع نیست.
+- `browser.health`
+- `browser.session.create`
+- `browser.session.status`
+- `browser.session.close`
+- `browser.navigate`
+- `browser.snapshot`
+- `browser.click`
+- `browser.fill`
+- `browser.press`
+- `browser.wait`
+
+Sessions are ephemeral and limited to one active session by default. Locator types are constrained; CSS/XPath, arbitrary JS, raw CDP, Shell, filesystem, Cookie export and persistent profiles are not exposed. Sensitive form fields and system shortcuts are rejected. Page-derived text is labelled `UNTRUSTED_PAGE_CONTENT`.
+
+## Tests
+
+```bash
+npm test
+```
+
+The suite contains:
+- deterministic Node unit tests for URL/locator/config policy;
+- Playwright + Chromium browser smoke test against the owned local fixture;
+- an end-to-end MCP Client/Server smoke test using the official MCP TypeScript SDK.
+
+The Browser and MCP end-to-end tests require the npm dependencies and Playwright browser binaries installed, and a development environment where loopback HTTP is allowed. The test scripts bind a random local port to avoid port conflicts. The Python Playwright package is not required.
+
+## Security and current limitations
+
+- Fixture mode rejects production startup and public origins.
+- No HTTP MCP server, OAuth, Device Gateway, Local Companion, Remote Worker, PostgreSQL, Redis, Outbox, approvals, or multi-tenancy is implemented in this milestone.
+- Page routes enforce exact-origin allowlisting as defense-in-depth, but this fixture PoC is not a production SSRF boundary. Production requires network egress enforcement (proxy/firewall), DNS/IP validation, redirect/subresource/WebSocket coverage and per-tenant Process/Container isolation.
+- MCP stdio is intended for one trusted local host/process. It is not a multi-user network authentication scheme.
+- `browser.click` is restricted to the owned fixture. There is no production ApprovalService, so no external side-effecting site should be enabled.
+- If a challenge marker is detected, the operation stops with `CHALLENGE_REQUIRES_USER`; there is no challenge solver or bypass.
+
+## Architecture documentation
+
+The reviewed architecture, ADRs, security model, backlog and release gates are in [`docs/engineering/`](docs/engineering/00-README.md).
+
+## Engineering status
+
+See [`docs/implementation/POC-STATUS.md`](docs/implementation/POC-STATUS.md) for the scope, commands actually run, blocked tests and the next backlog slice. This PoC is not Beta or Production-ready.

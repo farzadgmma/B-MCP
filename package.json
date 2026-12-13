@@ -1,0 +1,32 @@
+{
+  "name": "b-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Secure, fixture-first Browser Automation MCP server",
+  "engines": {
+    "node": ">=22.9.0"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --import tsx src/index.ts",
+    "start": "node --env-file-if-exists=.env dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "test:unit": "tsc -p tsconfig.domain-test.json && node --test tests/unit/*.test.mjs",
+    "test:browser": "node --import tsx tests/browser-smoke.ts",
+    "test:mcp": "node --import tsx tests/mcp-smoke.ts",
+    "test": "npm run test:unit && npm run test:browser && npm run test:mcp",
+    "fixture:serve": "node scripts/serve-fixture.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
+    "playwright": "1.66.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
+    "@types/node": "26.6.12",
+    "tsx": "4.23.15",
+    "typescript": "5.8.3"
+  }
+}
