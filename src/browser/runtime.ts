@@ -194,27 +194,41 @@ export class BrowserRuntime {
       }
     }
 
-    let browserClosed = false;
-    if (this.browser?.isConnected()) {
-      try {
-        await this.browser.close();
+    const sessionCountAtStart = sessions.length;
+    const browser = this.browser;
+    let browserClosed = browser === undefined;
+
+    if (browser) {
+      if (!browser.isConnected()) {
         browserClosed = true;
-      } catch {
-        // Preserve unresolved cleanup state for the caller's shutdown report.
+      } else {
+        try {
+          await browser.close();
+          browserClosed = true;
+        } catch {
+          // A rejected close is not proof that the process stopped. Retain the
+          // handle so a later closeAll() call can retry the browser shutdown.
+          browserClosed = !browser.isConnected();
+        }
       }
-    } else if (!this.browser) {
-      browserClosed = this.sessions.size === 0;
     }
 
-    // Closing the browser process tears down every remaining ephemeral context.
+    // A confirmed browser shutdown also terminates contexts whose individual
+    // close() calls failed. Count those sessions as closed only after this point.
     if (browserClosed) {
       for (const session of this.sessions.values()) {
         if (session.expiryTimer) clearTimeout(session.expiryTimer);
       }
       this.sessions.clear();
+      closed = sessionCountAtStart;
       failed = 0;
+      this.browser = undefined;
+    } else {
+      // Surface a browser-process cleanup failure even when all contexts closed.
+      // Keep this.browser intact for an explicit subsequent retry.
+      failed += 1;
     }
-    this.browser = undefined;
+
     return { closed, failed, remaining: this.sessions.size };
   }
 
