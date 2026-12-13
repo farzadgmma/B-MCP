@@ -372,7 +372,8 @@ test('retries cleanup for a context whose session creation failed', async () => 
   try {
     await assert.rejects(
       () => runtime.createSession(),
-      (error: unknown) => error instanceof BrowserDomainError && error.code === 'BROWSER_UNAVAILABLE'
+      (error: unknown) =>
+        error instanceof BrowserDomainError && error.code === 'BROWSER_UNAVAILABLE'
     );
     assert.equal(closeAttempts, 1);
 
@@ -453,7 +454,8 @@ test(
     await disconnected;
     assert.throws(
       () => runtime.sessionStatus(session.sessionId),
-      (error: unknown) => error instanceof Error && 'code' in error && error.code === 'SESSION_NOT_FOUND'
+      (error: unknown) =>
+        error instanceof Error && 'code' in error && error.code === 'SESSION_NOT_FOUND'
     );
   } finally {
     await runtime.closeAll();
